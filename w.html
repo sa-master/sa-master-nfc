@@ -237,6 +237,7 @@ function render(){
 }
 function renderList(){ render(); const i = document.querySelector(".search"); if(i){ i.focus(); const n = i.value.length; try{ i.setSelectionRange(n, n); }catch(e){} } }
 let searchQ = "";
+let statPeriod = "cur";
 function statsHtml(st, b){
       const em = monthsAll(st), now = new Date();
       const key = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
@@ -244,7 +245,12 @@ function statsHtml(st, b){
       const cur = keys[5], max = Math.max(1, ...keys.map(k => em[k] || 0));
       const IN = ["січні", "лютому", "березні", "квітні", "травні", "червні", "липні", "серпні", "вересні", "жовтні", "листопаді", "грудні"];
       const short = k => new Date(Number(k.slice(0, 4)), Number(k.slice(5)) - 1, 15).toLocaleDateString("uk-UA", { month:"short" }).replace(".", "");
-      return `<small>Заробив у ${IN[now.getMonth()]}</small><b>${money(em[cur] || 0)}</b>
+      const prev = keys[4], P = statPeriod;
+      const val = P === "all" ? Object.keys(em).reduce((s2, k) => s2 + (Number(em[k]) || 0), 0) : em[P === "prev" ? prev : cur] || 0;
+      const pm = new Date(now.getFullYear(), now.getMonth() - 1, 15).getMonth();
+      const lbl = P === "all" ? "Заробив усього" : `Заробив у ${IN[P === "prev" ? pm : now.getMonth()]}`;
+      const chip = (k, l) => `<button type="button" class="chip" style="${P === k ? "background:var(--p);color:#fff" : ""};cursor:pointer;border:0;font-family:inherit" onclick="statPeriod='${k}';openBalance()">${l}</button>`;
+      return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px">${chip("cur", short(cur).replace(/^./, c => c.toUpperCase()))}${chip("prev", short(prev).replace(/^./, c => c.toUpperCase()))}${chip("all", "Усього")}</div><small>${lbl}</small><b>${money(val)}</b>
       <div class="bars">${keys.map(k => `<div><i style="height:${Math.max(4, Math.round((em[k] || 0) / max * 100))}%" class="${k === cur ? "cur" : ""}"></i><span>${short(k)}</span></div>`).join("")}</div>
       ${(() => { const ks = Array.from({ length:12 }, (_, i) => key(new Date(now.getFullYear(), now.getMonth() - 11 + i, 15))); const f = ks.findIndex(k => (em[k] || 0) > 0.5); if(f < 0 || f > 10) return ""; const u = ks.slice(f); const v = u.reduce((s2, k) => s2 + (em[k] || 0), 0) / u.length; return `<div class="avg">Середнє за місяць <b>${money(v)}</b> <span>за ${u.length} ${u.length === 1 ? "місяць" : u.length < 5 ? "місяці" : "місяців"}</span></div>`; })()}
       <div class="due"><span>${b.balance >= -0.5 ? "До виплати" : "Видано наперед"}<b>${money(Math.abs(b.balance))}</b></span>${b.pending ? `<span>Ще буде<b>${money(b.pending)}</b><small>за об’єктами в роботі</small></span>` : ""}</div>
