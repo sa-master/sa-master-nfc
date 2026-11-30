@@ -238,7 +238,7 @@ function render(){
 function renderList(){ render(); const i = document.querySelector(".search"); if(i){ i.focus(); const n = i.value.length; try{ i.setSelectionRange(n, n); }catch(e){} } }
 let searchQ = "";
 function statsHtml(st, b){
-      const em = st.months || {}, now = new Date();
+      const em = monthsAll(st), now = new Date();
       const key = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
       const keys = [5, 4, 3, 2, 1, 0].map(k => key(new Date(now.getFullYear(), now.getMonth() - k, 15)));
       const cur = keys[5], max = Math.max(1, ...keys.map(k => em[k] || 0));
@@ -251,7 +251,7 @@ function statsHtml(st, b){
 `;
     }
 function statBar(st, b){
-  const em = st.months || {}, now = new Date();
+  const em = monthsAll(st), now = new Date();
   const k = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0");
   const mon = now.toLocaleDateString("uk-UA", { month:"long" });
   return `<button class="statbar" onclick="openBalance()"><span><small>${mon.charAt(0).toUpperCase() + mon.slice(1)}</small><b>${money(em[k] || 0)}</b></span><span><small>${b.balance >= -0.5 ? "До виплати" : "Видано наперед"}</small><b>${money(Math.abs(b.balance))}</b></span>${b.pending ? `<span><small>Ще буде</small><b>${money(b.pending)}</b></span>` : ""}<i>›</i></button>`;
@@ -335,6 +335,38 @@ async function boughtSend(pid){
 /* ==== Гідравлічні випробування: той самий екран, що на сайті (tools/hydro.html), лише надсилається майстру в цей об'єкт ==== */
 const WACT_SYS = { water:"Водопостачання", heat:"Опалення" };
 function actForm(pid){ location.href = "/tools/hydro.html#w=" + encodeURIComponent(LINK) + "&p=" + encodeURIComponent(pid); }
+/* ---- Додатковий дохід працівника (халтурки): рахується в загальному доході, зберігається в цьому телефоні.
+   У «До виплати» і в розрахунок з майстром не входить. ---- */
+const INC_KEY = () => "et_w_inc_" + LINK;
+function incList(){ try{ const a = JSON.parse(localStorage.getItem(INC_KEY()) || "[]"); return Array.isArray(a) ? a : []; }catch(e){ return []; } }
+function incSave(a){ try{ localStorage.setItem(INC_KEY(), JSON.stringify(a)); return true; }catch(e){ toast("Не вдалося зберегти на цьому телефоні"); return false; } }
+function monthsAll(st){
+  const em = Object.assign({}, st.months || {});
+  incList().forEach(x => { const k = String(x.date || "").slice(0, 7); if(/^\d{4}-\d{2}$/.test(k)) em[k] = (em[k] || 0) + (Number(x.amount) || 0); });
+  return em;
+}
+function incForm(id){
+  const x = id ? incList().find(y => y.id === id) : null, t = new Date();
+  const iso = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+  const srcs = Array.from(new Set(incList().map(y => String(y.src || "").trim()).filter(Boolean))).slice(-6).reverse();
+  sheet(`<div class="hd"><h3>${x ? "Додатковий дохід" : "Новий додатковий дохід"}</h3><button class="x" onclick="closeSheet()">✕</button></div>
+    <div style="color:var(--tm);font-size:14px">Входить у ваш загальний дохід. У «До виплати» й розрахунок з майстром не потрапляє.</div>
+    <div class="r2"><label class="f">Сума, ₴<input id="iAmt" inputmode="decimal" placeholder="1200" value="${x ? esc(x.amount) : ""}"></label><label class="f">Дата<input id="iDate" type="date" value="${x ? esc(x.date) : iso}"></label></div>
+    <label class="f">Звідки<input id="iSrc" placeholder="Від майстра, халтура Оболонь" value="${x ? esc(x.src) : ""}"></label>
+    ${srcs.length ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 10px">${srcs.map(s2 => `<button type="button" class="btn ghost" style="padding:6px 12px;font-size:13px;width:auto;flex:none" onclick="$('iSrc').value=this.textContent">${esc(s2)}</button>`).join("")}</div>` : ""}
+    <button class="btn" onclick="incSend('${x ? esc(x.id) : ""}')">Зберегти</button>
+    ${x ? `<button class="lnk" style="color:#d92d20;margin-top:6px" onclick="incDel('${esc(x.id)}')">Видалити запис</button>` : ""}`);
+}
+function incSend(id){
+  const amount = Number(String($("iAmt").value).replace(/\s/g, "").replace(",", "."));
+  if(!(amount > 0)){ toast("Впишіть суму"); return; }
+  const date = $("iDate").value || new Date().toISOString().slice(0, 10), src = $("iSrc").value.trim();
+  const a = incList(), i = id ? a.findIndex(y => y.id === id) : -1;
+  if(i >= 0) a[i] = Object.assign(a[i], { amount, date, src }); else a.push({ id: "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), amount, date, src });
+  if(!incSave(a)) return;
+  closeSheet(); render(); openBalance();
+}
+function incDel(id){ if(!incSave(incList().filter(y => y.id !== id))) return; closeSheet(); render(); openBalance(); }
 function openBalance(){
   const st = D.state || {}, b = st.balance || {};
   const rows = [
@@ -344,6 +376,8 @@ function openBalance(){
   const mon = (st.money || []).slice().sort((x, y) => String(y.date).localeCompare(String(x.date)));
   sheet(`<div class="hd"><h3>Мій розрахунок</h3><button class="x" onclick="closeSheet()">✕</button></div>
     <div class="bal">${statsHtml(st, b)}</div>
+    ${(() => { const L = incList().slice().sort((p, q) => String(q.date).localeCompare(String(p.date))), nk = new Date().getFullYear() + "-" + String(new Date().getMonth() + 1).padStart(2, "0"), cur = L.filter(y => String(y.date).slice(0, 7) === nk).reduce((t, y) => t + (Number(y.amount) || 0), 0);
+      return `<div class="sec">Додатковий дохід</div>${L.slice(0, 8).map(y => `<button type="button" class="row" style="width:100%;text-align:left;background:none;border:0;border-bottom:1px dashed var(--ln,#c9d6ee);font:inherit;color:inherit" onclick="incForm('${esc(y.id)}')"><span>${esc(y.src) || "Додатковий дохід"}<small>${day(y.date)}</small></span><b>+${money(y.amount)}</b></button>`).join("")}${L.length ? `<div class="row" style="font-weight:800"><span>Цього місяця</span><b>${money(cur)}</b></div>` : ""}<button class="btn ghost" style="margin:10px 0 4px" onclick="incForm()">＋ Додати дохід</button>`; })()}
     <div class="sec">Заробіток</div>${rows.join("") || `<div class="row"><span>Ще нічого</span></div>`}
     ${mon.length ? `<div class="sec">Видано й покупки</div>${mon.map(m => `<div class="row"><span>${m.kind === "pay" ? "Видано" : "Купив за свої"}<small>${day(m.date)}${m.note ? " · " + esc(m.note) : ""}</small></span><b>${m.kind === "pay" ? "−" : "+"}${money(m.amount)}</b></div>`).join("")}` : ""}
     <div class="row" style="font-weight:800"><span>${(b.balance || 0) >= -0.5 ? "До виплати зараз" : "Видано наперед"}</span><b>${money(Math.abs(b.balance || 0))}</b></div>`);
