@@ -10037,14 +10037,16 @@ function personBalance(pid){
   const paid = led.filter(e => e.kind === "pay").reduce((s, e) => s + (Number(e.amount) || 0), 0) + jobsPaid + objReceived;
   const bought = led.filter(e => e.kind === "expense").reduce((s, e) => s + (Number(e.amount) || 0), 0);
   /* balance — до виплати зараз (за завершене); pending — ще буде за об’єктами в роботі */
-  return { per, objects, jobs, led, earned, pending, paid, bought, balance: earned + bought - paid };
+  return { per, objects, jobs, led, earned, pending, paid, bought, balance: earned + bought - paid, extra: (per && Array.isArray(per.extra) ? per.extra : []) };
 }
 /* Заробіток по місяцях: об’єкт — у місяці завершення, разова робота — у місяці роботи */
-function personEarnMonths(b){
+/* Додатковий дохід працівника (сам виконав і сам отримав) — лише в статистиці його заробітку, у розрахунок з майстром не входить */
+function personEarnMonths(b, noExtra){
   const m = {};
   const add = (d, v) => { const k = finMonthKey(d); if(k) m[k] = (m[k] || 0) + (Number(v) || 0); };
   b.objects.filter(o => o.done).forEach(o => add(o.p.doneAt || o.p.handedOverAt || o.p.updatedAt, o.amount));
   b.jobs.forEach(x => add(x.j.date, x.amount));
+  if(!noExtra) (b.extra || []).forEach(x => add(x.date, x.amount));
   return m;
 }
 function monthLabel(key, long){
@@ -10080,7 +10082,7 @@ function renderPersonLedger(){
       const em = personEarnMonths(b), now = new Date();
       const keys = [5, 4, 3, 2, 1, 0].map(k => finMonthKey(new Date(now.getFullYear(), now.getMonth() - k, 15)));
       const cur = keys[5], prev = keys[4];
-      const val = personPeriod === "all" ? b.earned : em[personPeriod === "prev" ? prev : cur] || 0;
+      const val = personPeriod === "all" ? b.earned + (b.extra || []).reduce((s, x) => s + (Number(x.amount) || 0), 0) : em[personPeriod === "prev" ? prev : cur] || 0;
       const lbl = personPeriod === "all" ? "Заробив усього" : `Заробив у ${monthIn(personPeriod === "prev" ? prev : cur)}`;
       const max = Math.max(1, ...keys.map(k => em[k] || 0));
       const chip = (k, l) => `<button type="button" class="hChip ${personPeriod === k ? "on" : ""}" onclick="personPeriod='${k}';renderPersonLedger()">${l}</button>`;
@@ -10108,7 +10110,8 @@ function renderPersonLedger(){
         return row(projectTitle(o.p), `${/percent/.test(o.a.payType || "") ? (Number(o.a.payValue) || 0) + "% від робіт · " : ""}${o.done ? "завершено" : "буде після завершення"}<br>${recv}`, o.amount === null ? "уточнити" : money(o.amount));
       }).join("")}
       ${b.jobs.map(x => row(escapeHtml(x.j.title), `${formatQuoteDate(x.j.date).slice(0, 5)}${x.j.place ? " · " + escapeHtml(x.j.place) : ""} · разова${x.paid ? " · отримав одразу" : ""}`, money(x.amount))).join("")}
-      ${!b.objects.length && !b.jobs.length ? `<div class="msRow"><span>Ще нічого</span></div>` : ""}
+      ${(b.extra || []).slice().sort((x, y) => String(y.date).localeCompare(String(x.date))).map(x => row(escapeHtml(x.src || "Додатковий дохід"), `${formatQuoteDate(x.date).slice(0, 5)} · сам виконав і отримав · у розрахунок не входить`, money(x.amount))).join("")}
+      ${!b.objects.length && !b.jobs.length && !(b.extra || []).length ? `<div class="msRow"><span>Ще нічого</span></div>` : ""}
     </div>
     <div class="crewFoot">${b.per.wLink ? `<button type="button" class="onbLink" onclick="crewShare('${escapeHtml(b.per.id)}', true)">Надіслати посилання ще раз</button>` : `<button type="button" class="onbLink" onclick="crewShare('${escapeHtml(b.per.id)}', true)">Надіслати посилання на його сторінку</button>`}
     <button type="button" class="onbLink" style="color:var(--red)" onclick="const id=personUi.pid;closePersonLedger();deletePerson(id)">Видалити з команди</button></div>
@@ -10199,7 +10202,8 @@ function crewState(per){
   return {
     objects,
     balance: { earned:Math.round(b.earned), pending:Math.round(b.pending), paid:Math.round(b.paid), bought:Math.round(b.bought), balance:Math.round(b.balance) },
-    months: personEarnMonths(b),
+    months: personEarnMonths(b, true),
+    extra: (b.extra || []).slice(-200).map(x => ({ id:x.id, date:x.date, amount:x.amount, src:x.src || "" })),
     earnings: b.objects.filter(o => Number(o.amount) > 0.5).map(o => ({ title: crewObjTitle(o.p), amount: Math.round(o.amount), done: o.done, note: /percent_of_work/.test(o.a.payType || "") ? `${Number(o.a.payValue) || 0}% від робіт` : "" })),
     jobs: b.jobs.map(x => ({ title:x.j.title, date:x.j.date, place:x.j.place || "", amount:x.amount, paid:x.paid })),
     money: b.led.map(e => ({ kind:e.kind, date:e.date, amount:e.amount, note:e.note || "" }))
@@ -10263,10 +10267,23 @@ async function crewPublishNow(per){
 function crewApply(per, events){
   const seen = crewSeen();
   const mine = new Set(seen[per.wLink] || []);
-  let changed = false, news = 0;
+  let changed = false, news = 0, teamChanged = false;
   events.forEach(ev => {
     if(mine.has(ev.id)) return;
     mine.add(ev.id);
+    /* Додатковий дохід працівника: без об'єкта, лише для його статистики */
+    if(ev.type === "income" || ev.type === "income_del"){
+      const cid = String(ev.cid || "").slice(0, 40); if(!cid) return;
+      if(!Array.isArray(per.extra)) per.extra = [];
+      const ix = per.extra.findIndex(x => x.id === cid);
+      if(ev.type === "income_del"){ if(ix < 0) return; per.extra.splice(ix, 1); }
+      else{
+        const amount = Math.round((Number(ev.amount) || 0) * 100) / 100; if(!(amount > 0) || amount > 10000000) return;
+        const rec = { id:cid, amount, date: /^\d{4}-\d{2}-\d{2}$/.test(String(ev.date || "")) ? ev.date : String(ev.at || "").slice(0, 10), src: String(ev.src || "").slice(0, 120), at: ev.at || "" };
+        if(ix >= 0) per.extra[ix] = rec; else{ per.extra.push(rec); news++; }
+      }
+      teamChanged = true; return;
+    }
     const p = projects.find(x => x.id === ev.pid);
     if(!p || !(p.teamAssignments || []).some(a => a.personId === per.id)) return;
     if(ev.type === "done" || ev.type === "undone"){
@@ -10290,7 +10307,8 @@ function crewApply(per, events){
   seen[per.wLink] = Array.from(mine).slice(-600);
   try{ localStorage.setItem(CREW_SEEN_KEY, JSON.stringify(seen)); }catch(e){}
   if(changed){ jrnWith(`Від працівника: ${per.name || ""}`, () => saveProjects(), true); }
-  return { changed, news };
+  if(teamChanged) saveTeamData();
+  return { changed: changed || teamChanged, news };
 }
 /* ---- Гідравлічні випробування від працівника ----
    Якщо в акті цієї системи ще немає результату — додаємо самі. Є результат майстра — чекаємо його рішення («Замінити» / «Залишити моє») */
