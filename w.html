@@ -156,7 +156,7 @@ async function load(){
     const r = await fetch(`${SERVER}/w/${LINK}`, { cache:"no-store" });
     const d = await r.json().catch(() => ({}));
     if(!r.ok) throw new Error(d.error || "Не вдалося відкрити");
-    D = d; render();
+    D = d; render(); incSync();
   }catch(e){
     if(!D) $("app").innerHTML = `<div class="card empty">${esc(e.message)}<br><br><button class="lnk" onclick="load()">Спробувати ще раз</button></div>`;
   }
@@ -238,7 +238,7 @@ function render(){
 function renderList(){ render(); const i = document.querySelector(".search"); if(i){ i.focus(); const n = i.value.length; try{ i.setSelectionRange(n, n); }catch(e){} } }
 let searchQ = "";
 function statsHtml(st, b){
-      const em = st.months || {}, now = new Date();
+      const em = monthsAll(st), now = new Date();
       const key = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
       const keys = [5, 4, 3, 2, 1, 0].map(k => key(new Date(now.getFullYear(), now.getMonth() - k, 15)));
       const cur = keys[5], max = Math.max(1, ...keys.map(k => em[k] || 0));
@@ -251,7 +251,7 @@ function statsHtml(st, b){
 `;
     }
 function statBar(st, b){
-  const em = st.months || {}, now = new Date();
+  const em = monthsAll(st), now = new Date();
   const k = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0");
   const mon = now.toLocaleDateString("uk-UA", { month:"long" });
   return `<button class="statbar" onclick="openBalance()"><span><small>${mon.charAt(0).toUpperCase() + mon.slice(1)}</small><b>${money(em[k] || 0)}</b></span><span><small>${b.balance >= -0.5 ? "До виплати" : "Видано наперед"}</small><b>${money(Math.abs(b.balance))}</b></span>${b.pending ? `<span><small>Ще буде</small><b>${money(b.pending)}</b></span>` : ""}<i>›</i></button>`;
@@ -335,6 +335,68 @@ async function boughtSend(pid){
 /* ==== Гідравлічні випробування: той самий екран, що на сайті (tools/hydro.html), лише надсилається майстру в цей об'єкт ==== */
 const WACT_SYS = { water:"Водопостачання", heat:"Опалення" };
 function actForm(pid){ location.href = "/tools/hydro.html#w=" + encodeURIComponent(LINK) + "&p=" + encodeURIComponent(pid); }
+/* ---- Додатковий дохід працівника (сам виконав і сам отримав): входить у його загальний заробіток і видно майстру,
+   у «До виплати» й розрахунок з майстром не входить. Запис лишається в телефоні й передається майстру; не вдалось — повторюється. ---- */
+const INC_KEY = () => "et_w_inc_" + LINK, INCDEL_KEY = () => "et_w_incdel_" + LINK;
+function lsGet(k){ try{ const a = JSON.parse(localStorage.getItem(k) || "[]"); return Array.isArray(a) ? a : []; }catch(e){ return []; } }
+function lsPut(k, a){ try{ localStorage.setItem(k, JSON.stringify(a)); return true; }catch(e){ toast("Не вдалося зберегти на цьому телефоні"); return false; } }
+function incAll(){
+  const m = new Map(), gone = new Set(lsGet(INCDEL_KEY()));
+  ((D && D.state && D.state.extra) || []).forEach(x => { if(x && x.id && !gone.has(x.id)) m.set(x.id, Object.assign({ sync:true }, x)); });
+  lsGet(INC_KEY()).forEach(x => { if(x && x.id && !gone.has(x.id)) m.set(x.id, x); });
+  return Array.from(m.values());
+}
+function monthsAll(st){
+  const em = Object.assign({}, st.months || {});
+  incAll().forEach(x => { const k = String(x.date || "").slice(0, 7); if(/^\d{4}-\d{2}$/.test(k)) em[k] = (em[k] || 0) + (Number(x.amount) || 0); });
+  return em;
+}
+let incBusy = false;
+async function incSync(){
+  if(incBusy || !LINK) return; incBusy = true;
+  try{
+    const loc = lsGet(INC_KEY());
+    for(const x of loc.filter(y => y.sync === false)){
+      try{ await send({ type:"income", cid:x.id, amount:x.amount, date:x.date, src:x.src || "", op:newOp() }); x.sync = true; lsPut(INC_KEY(), loc); }catch(e){ break; }
+    }
+    let gone = lsGet(INCDEL_KEY());
+    for(const id of gone.slice()){
+      try{ await send({ type:"income_del", cid:id, op:newOp() }); gone = gone.filter(z => z !== id); lsPut(INCDEL_KEY(), gone); }catch(e){ break; }
+    }
+  } finally { incBusy = false; }
+}
+function incForm(id){
+  const x = id ? incAll().find(y => y.id === id) : null, t = new Date();
+  const iso = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+  const srcs = Array.from(new Set(incAll().map(y => String(y.src || "").trim()).filter(Boolean))).slice(-6).reverse();
+  sheet(`<div class="hd"><h3>${x ? "Додатковий дохід" : "Новий додатковий дохід"}</h3><button class="x" onclick="closeSheet()">✕</button></div>
+    <div style="color:var(--tm);font-size:14px">Те, що ви виконали самі й самі отримали. Входить у ваш загальний заробіток, майстер це бачить. У «До виплати» не потрапляє. Спільні роботи з майстром не вносьте.</div>
+    <div class="r2"><label class="f">Сума, ₴<input id="iAmt" inputmode="decimal" placeholder="1200" value="${x ? esc(x.amount) : ""}"></label><label class="f">Дата<input id="iDate" type="date" value="${x ? esc(x.date) : iso}"></label></div>
+    <label class="f">Звідки<input id="iSrc" placeholder="Заміна змішувача, Оболонь" value="${x ? esc(x.src) : ""}"></label>
+    ${srcs.length ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 10px">${srcs.map(s2 => `<button type="button" class="btn ghost" style="padding:6px 12px;font-size:13px;width:auto;flex:none" onclick="$('iSrc').value=this.textContent">${esc(s2)}</button>`).join("")}</div>` : ""}
+    <button class="btn" onclick="incSend('${x ? esc(x.id) : ""}')">Зберегти</button>
+    ${x ? `<button class="lnk" style="color:#d92d20;margin-top:6px" onclick="incDel('${esc(x.id)}')">Видалити запис</button>` : ""}`);
+}
+async function incSend(id){
+  const amount = Number(String($("iAmt").value).replace(/\s/g, "").replace(",", "."));
+  if(!(amount > 0)){ toast("Впишіть суму"); return; }
+  const date = $("iDate").value || new Date().toISOString().slice(0, 10), src = $("iSrc").value.trim();
+  const a = lsGet(INC_KEY()), nid = id || "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), i = a.findIndex(y => y.id === nid);
+  const rec = { id:nid, amount, date, src, sync:false };
+  if(i >= 0) a[i] = rec; else a.push(rec);
+  if(!lsPut(INC_KEY(), a)) return;
+  closeSheet(); render(); openBalance();
+  try{ await incSync(); }catch(e){}
+  if(lsGet(INC_KEY()).some(y => y.id === nid && y.sync === false)) toast("Збережено. Майстер побачить, коли з'явиться зв'язок");
+  else toast("✓ Майстер бачить"); 
+  if(!$("sheet").classList.contains("hidden")) return; render();
+}
+async function incDel(id){
+  lsPut(INC_KEY(), lsGet(INC_KEY()).filter(y => y.id !== id));
+  const gone = lsGet(INCDEL_KEY()); if(!gone.includes(id)){ gone.push(id); lsPut(INCDEL_KEY(), gone); }
+  closeSheet(); render(); openBalance();
+  try{ await incSync(); }catch(e){}
+}
 function openBalance(){
   const st = D.state || {}, b = st.balance || {};
   const rows = [
@@ -344,6 +406,8 @@ function openBalance(){
   const mon = (st.money || []).slice().sort((x, y) => String(y.date).localeCompare(String(x.date)));
   sheet(`<div class="hd"><h3>Мій розрахунок</h3><button class="x" onclick="closeSheet()">✕</button></div>
     <div class="bal">${statsHtml(st, b)}</div>
+    ${(() => { const L = incAll().slice().sort((p, q) => String(q.date).localeCompare(String(p.date))), nk = new Date().getFullYear() + "-" + String(new Date().getMonth() + 1).padStart(2, "0"), cur = L.filter(y => String(y.date).slice(0, 7) === nk).reduce((t, y) => t + (Number(y.amount) || 0), 0);
+      return `<div class="sec">Додатковий дохід</div>${L.slice(0, 8).map(y => `<button type="button" class="row" style="width:100%;text-align:left;background:none;border:0;border-bottom:1px dashed var(--ln,#c9d6ee);font:inherit;color:inherit" onclick="incForm('${esc(y.id)}')"><span>${esc(y.src) || "Додатковий дохід"}<small>${day(y.date)}${y.sync === false ? " · ще не передано майстру" : ""}</small></span><b>+${money(y.amount)}</b></button>`).join("")}${L.length ? `<div class="row" style="font-weight:800"><span>Цього місяця</span><b>${money(cur)}</b></div>` : ""}<button class="btn ghost" style="margin:10px 0 4px" onclick="incForm()">＋ Додати дохід</button>`; })()}
     <div class="sec">Заробіток</div>${rows.join("") || `<div class="row"><span>Ще нічого</span></div>`}
     ${mon.length ? `<div class="sec">Видано й покупки</div>${mon.map(m => `<div class="row"><span>${m.kind === "pay" ? "Видано" : "Купив за свої"}<small>${day(m.date)}${m.note ? " · " + esc(m.note) : ""}</small></span><b>${m.kind === "pay" ? "−" : "+"}${money(m.amount)}</b></div>`).join("")}` : ""}
     <div class="row" style="font-weight:800"><span>${(b.balance || 0) >= -0.5 ? "До виплати зараз" : "Видано наперед"}</span><b>${money(Math.abs(b.balance || 0))}</b></div>`);
