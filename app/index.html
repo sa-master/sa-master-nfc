@@ -10267,7 +10267,7 @@ async function crewPublishNow(per){
 function crewApply(per, events){
   const seen = crewSeen();
   const mine = new Set(seen[per.wLink] || []);
-  let changed = false, news = 0, teamChanged = false;
+  let changed = false, news = 0, teamChanged = false; const incNews = [];
   events.forEach(ev => {
     if(mine.has(ev.id)) return;
     mine.add(ev.id);
@@ -10280,7 +10280,7 @@ function crewApply(per, events){
       else{
         const amount = Math.round((Number(ev.amount) || 0) * 100) / 100; if(!(amount > 0) || amount > 10000000) return;
         const rec = { id:cid, amount, date: /^\d{4}-\d{2}-\d{2}$/.test(String(ev.date || "")) ? ev.date : String(ev.at || "").slice(0, 10), src: String(ev.src || "").slice(0, 120), at: ev.at || "" };
-        if(ix >= 0) per.extra[ix] = rec; else{ per.extra.push(rec); news++; }
+        if(ix >= 0) per.extra[ix] = rec; else{ per.extra.push(rec); incNews.push(`${per.name || "Працівник"} вніс дохід ${money(amount)}`); }
       }
       teamChanged = true; return;
     }
@@ -10308,7 +10308,7 @@ function crewApply(per, events){
   try{ localStorage.setItem(CREW_SEEN_KEY, JSON.stringify(seen)); }catch(e){}
   if(changed){ jrnWith(`Від працівника: ${per.name || ""}`, () => saveProjects(), true); }
   if(teamChanged) saveTeamData();
-  return { changed: changed || teamChanged, news };
+  return { changed: changed || teamChanged, news, incNews };
 }
 /* ---- Гідравлічні випробування від працівника ----
    Якщо в акті цієї системи ще немає результату — додаємо самі. Є результат майстра — чекаємо його рішення («Замінити» / «Залишити моє») */
@@ -10373,19 +10373,20 @@ function crewActKeep(pid, id){
 async function crewSync(){
   if(crewBusy || !cloudEnabled() || !cloudSession()) return;
   crewBusy = true; crewPollAt = Date.now();
-  let changed = false, news = 0;
+  let changed = false, news = 0; const incAll = [];
   try{
     for(const per of crewPeople()){
       try{
         const r = await fetch(`${cloudConfig().server}/w/${per.wLink}`, { cache:"no-store" });
-        if(r.ok){ const d = await r.json(); const res = crewApply(per, d.events || []); changed = changed || res.changed; news += res.news; }
+        if(r.ok){ const d = await r.json(); const res = crewApply(per, d.events || []); changed = changed || res.changed; news += res.news; incAll.push(...(res.incNews || [])); }
         await crewPublish(per);
       }catch(e){}
     }
   }finally{ crewBusy = false; }
   if(changed) render();
   crewActsProcess().catch(() => {});
-  if(news) toast(news === 1 ? "Нове від працівника — у «Аудит»" : `Нового від працівників: ${news} — у «Аудит»`);
+  if(incAll.length) toast(incAll.length === 1 ? incAll[0] : `Нових доходів від працівників: ${incAll.length}`);
+  else if(news) toast(news === 1 ? "Нове від працівника — у «Аудит»" : `Нового від працівників: ${news} — у «Аудит»`);
 }
 window.addEventListener("focus", () => { if(Date.now() - crewPollAt > 20000) crewSync(); });
 setInterval(() => { if(document.visibilityState === "visible") crewSync(); }, 60000);
