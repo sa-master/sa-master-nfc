@@ -11604,10 +11604,12 @@ function renderPanelInfo(p){
   if(projectTab === "estimate") return `<button type="button" class="estTotal estBtn" onclick="openEstimateSheet()"><span class="lbl">Кошторис ›</span><b>${money(ap ? getClientTotal(p) : getEstimateTotal(p))}</b></button>`;
   if(projectTab === "notebook"){
     const items = buyItems(p).filter(x => x.whereK !== "skip");
-    const got = items.filter(x => x.got && buyNeed(p, x) <= 0).length;
+    /* Готово — усе, що вже куплено або не потребує докупівлі (напр. повністю зі складу); раніше такі позиції лишались «некупленими» в лічильнику */
+    let got = 0, hasDone = false;
+    try{ got = items.filter(x => buyNeed(p, x) <= 0).length; hasDone = items.some(x => x.got && buyNeed(p, x) <= 0); }catch(e){ got = items.filter(x => x.got).length; hasDone = got > 0; }
     if(!items.length) return `<div class="estTotal"><span class="lbl">Кошторис</span><b>${money(ap ? getClientTotal(p) : getEstimateTotal(p))}</b></div>`;
     const pct = Math.round(got / items.length * 100);
-    return `<button type="button" class="estTotal estBtn" onclick="buyDoneOpen=!buyDoneOpen;render();${got ? "setTimeout(()=>document.querySelector('.byGroup.done')?.scrollIntoView({behavior:'smooth',block:'center'}),120)" : ""}"><span class="lbl">Куплено ${buyDoneOpen ? "▾" : "›"}</span><b>${got} з ${items.length}</b><i class="estBar"><i style="width:${pct}%"></i></i></button>`;
+    return `<button type="button" class="estTotal estBtn" onclick="buyDoneOpen=!buyDoneOpen;render();${hasDone ? "setTimeout(()=>document.querySelector('.byGroup.done')?.scrollIntoView({behavior:'smooth',block:'center'}),120)" : ""}"><span class="lbl">Куплено ${buyDoneOpen ? "▾" : "›"}</span><b>${got} з ${items.length}</b><i class="estBar"><i style="width:${pct}%"></i></i></button>`;
   }
   if(projectTab === "money"){
     const m = moneySummary(p);
@@ -24483,7 +24485,11 @@ function renderBuyList(p){
   const notes = openNotes.map(t => `<div class="byItem"><button type="button" class="ptBox" onclick="planNoteToggle('${escapeHtml(t.id)}')" aria-label="Виконано"></button><span class="byName">${noteText(t)}</span><button type="button" class="ptDel" onclick="planNoteDel('${escapeHtml(t.id)}')" aria-label="Видалити">×</button></div>`).join("");
   const stg = p.stage || "estimate";
   const steps = getNextSteps(p).filter(st => !(stg === "work" && /^(Клієнт винен|Залишок до оплати)/.test(st.text)) && !/^Без закупівельн/.test(st.text) && !(/^Роботи завершено/.test(st.text) && groups.length));
-  const done = buyDoneOpen ? `<div class="byGroup done"><div class="byHead"><span>Куплено / є</span></div>${doneList.map(pos => `<div class="byItem"><button type="button" class="ptBox on" onclick="buyToggle('${escapeHtml(pos.id)}')">✓</button><button type="button" class="byName" onclick="openBuySrc('${escapeHtml(pos.id)}')">${escapeHtml(positionShortName(pos))}<small>${escapeHtml(buyLabel(pos))}</small></button><span class="ptQ">${formatQty(pos.qty)} ${escapeHtml(pos.unit || "шт")}</span></div>`).join("")}${doneNotes.map(t => `<div class="byItem"><button type="button" class="ptBox on" onclick="planNoteToggle('${escapeHtml(t.id)}')">✓</button><span class="byName">${noteText(t)}</span><button type="button" class="ptDel" onclick="planNoteDel('${escapeHtml(t.id)}')">×</button></div>`).join("")}</div>` : "";
+  /* Позиції без галочки «куплено», яким нічого докупляти (напр. усе зі складу): їх немає ні в «Купити», ні тут вище — показуємо окремо, щоб було видно, з чого складається лічильник */
+  let noBuy = [], noBuyHtml = "";
+  try{ noBuy = buyItems(p).filter(pos => pos.whereK !== "skip" && !pos.got && buyNeed(p, pos) <= 0); }catch(e){ noBuy = []; }
+  try{ noBuyHtml = noBuy.length ? `<div class="byGroup done"><div class="byHead"><span>Докупляти не треба <small>${noBuy.length} поз.</small></span></div>${noBuy.map(pos => `<div class="byItem"><span class="ptBox" aria-hidden="true"></span><span class="byName">${escapeHtml(positionShortName(pos))}<small>${positionStockQty(pos) > 0 ? "зі складу: " + formatQty(positionStockQty(pos)) : escapeHtml(buyLabel(pos))}</small></span><span class="ptQ">${formatQty(pos.qty)} ${escapeHtml(pos.unit || "шт")}</span></div>`).join("")}</div>` : "" }catch(e){ noBuyHtml = ""; }
+  const done = buyDoneOpen ? `<div class="byGroup done"><div class="byHead"><span>Куплено / є</span></div>${doneList.map(pos => `<div class="byItem"><button type="button" class="ptBox on" onclick="buyToggle('${escapeHtml(pos.id)}')">✓</button><button type="button" class="byName" onclick="openBuySrc('${escapeHtml(pos.id)}')">${escapeHtml(positionShortName(pos))}<small>${escapeHtml(buyLabel(pos))}</small></button><span class="ptQ">${formatQty(pos.qty)} ${escapeHtml(pos.unit || "шт")}</span></div>`).join("")}${doneNotes.map(t => `<div class="byItem"><button type="button" class="ptBox on" onclick="planNoteToggle('${escapeHtml(t.id)}')">✓</button><span class="byName">${noteText(t)}</span><button type="button" class="ptDel" onclick="planNoteDel('${escapeHtml(t.id)}')">×</button></div>`).join("")}</div>${noBuyHtml}` : "";
   const doneCount = doneList.length + doneNotes.length;
   return `
     <section class="planTodo buyList">
