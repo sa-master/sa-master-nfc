@@ -11604,10 +11604,11 @@ function renderPanelInfo(p){
   if(projectTab === "estimate") return `<button type="button" class="estTotal estBtn" onclick="openEstimateSheet()"><span class="lbl">Кошторис ›</span><b>${money(ap ? getClientTotal(p) : getEstimateTotal(p))}</b></button>`;
   if(projectTab === "notebook"){
     const items = buyItems(p).filter(x => x.whereK !== "skip");
-    const got = items.filter(x => x.got && buyNeed(p, x) <= 0).length;
+    /* Готово — усе, що вже куплено або не потребує докупівлі (напр. повністю зі складу); раніше такі позиції лишались «некупленими» в лічильнику */
+    const got = items.filter(x => buyNeed(p, x) <= 0).length, hasDone = items.some(x => x.got && buyNeed(p, x) <= 0);
     if(!items.length) return `<div class="estTotal"><span class="lbl">Кошторис</span><b>${money(ap ? getClientTotal(p) : getEstimateTotal(p))}</b></div>`;
     const pct = Math.round(got / items.length * 100);
-    return `<button type="button" class="estTotal estBtn" onclick="buyDoneOpen=!buyDoneOpen;render();${got ? "setTimeout(()=>document.querySelector('.byGroup.done')?.scrollIntoView({behavior:'smooth',block:'center'}),120)" : ""}"><span class="lbl">Куплено ${buyDoneOpen ? "▾" : "›"}</span><b>${got} з ${items.length}</b><i class="estBar"><i style="width:${pct}%"></i></i></button>`;
+    return `<button type="button" class="estTotal estBtn" onclick="buyDoneOpen=!buyDoneOpen;render();${hasDone ? "setTimeout(()=>document.querySelector('.byGroup.done')?.scrollIntoView({behavior:'smooth',block:'center'}),120)" : ""}"><span class="lbl">Куплено ${buyDoneOpen ? "▾" : "›"}</span><b>${got} з ${items.length}</b><i class="estBar"><i style="width:${pct}%"></i></i></button>`;
   }
   if(projectTab === "money"){
     const m = moneySummary(p);
