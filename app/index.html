@@ -10726,6 +10726,7 @@ function jrnIsIdArr(x){
 /* «порожньо» в усіх видах однакове: показ екрана дописує got:false, expenses:[] тощо — це не дія майстра */
 function jrnEmpty(v){ return v === undefined || v === null || v === false || v === "" || (Array.isArray(v) && !v.length) || (v && typeof v === "object" && !Array.isArray(v) && !Object.keys(v).length); }
 var JRN_SKIP_TOP = { updatedAt:1, buyV:1, planV:1 };
+var JRN_STAGE = { estimate:"Прорахунок", procurement:"Комплектація", work:"Роботи", done:"Здача", closed:"Завершено" };
 function jrnDiff(a, b, path, out){
   if(a === b) return;
   if(jrnEmpty(a) && jrnEmpty(b)) return;
@@ -10760,6 +10761,7 @@ function jrnPush(pid, ch, ctx, proj){
       const own = c.path.length === 2 ? (c.a || c.b) : null;
       try{ c.n = own ? positionShortName(own) : jrnPosName(proj, String(c.path[1]).slice(1)); }catch(e){ c.n = ""; }
     }
+    if(c.path[0] === "gotLog" && c.path[1]) c.n = jrnPosName(proj, String(c.path[1])) || "";
   });
   const log = jrnLogLoad();
   const list = log[pid] || (log[pid] = []);
@@ -10791,8 +10793,11 @@ function jrnPush(pid, ch, ctx, proj){
 }
 
 /* ---- Текст для людини ---- */
-var JRN_FIELDS = { qty:"кількість", price:"ціна", purchasePrice:"ціна закупівлі", name:"назва", ownName:"назва", fullName:"назва", unit:"одиниця", whereK:"де брати", whereS:"де брати", plannedSupplierName:"постачальник", fromStockQty:"зі складу", stockTaken:"зі складу", buyLater:"купити пізніше", selfBuys:"купує клієнт", isFixture:"прилад", catalogId:"товар", buySent:"надіслано постачальнику", buyNeed:"треба купити", npShip:"Нова пошта" };
-var JRN_AREAS = { positions:"Кошторис", expenses:"Витрати", payments:"Оплати", salaries:"Виплати", todo:"Нотатки", teamAssignments:"Команда", clientSends:"Відправка клієнту", approved:"Погодження", partsApproved:"Погодження", approvalLog:"Погодження", supplierChecks:"Звірка з постачальником", status:"Статус", stage:"Етап", client:"Клієнт", details:"Дані об'єкта", title:"Назва об'єкта", files:"Файли", pressureAct:"Гідравлічні випробування", workDiscount:"Знижка на роботи", materialDiscount:"Знижка на матеріали", workStartDate:"Дата початку", workEndDate:"Дата завершення", urgent:"Пріоритет", crewReq:"Запити працівника", crewBought:"Покупки працівника", orders:"Замовлення", ordersSent:"Замовлення", deliveryPlans:"Доставка", rooms:"Приміщення", gotLog:"Отримано", stages:"Етапи", quoteLinks:"Посилання клієнту", completedAt:"Завершення", doneAt:"Завершення" };
+var JRN_FIELDS = { qty:"кількість", price:"ціна", purchasePrice:"ціна закупівлі", name:"назва", ownName:"назва", fullName:"назва", unit:"одиниця", whereK:"де брати", whereS:"де брати", plannedSupplierName:"постачальник", fromStockQty:"зі складу", stockTaken:"зі складу", buyLater:"купити пізніше", selfBuys:"купує клієнт", isFixture:"прилад", catalogId:"товар", buySent:"надіслано постачальнику", buyNeed:"треба купити", npShip:"Нова пошта",
+  got:"отримано", gotAt:"отримано", sentAt:"надіслано постачальнику", sentQty:"надіслано постачальнику", gotExpenseIds:"оплата", gotExpenseId:"оплата", gotPriceBefore:"ціна закупівлі", purchasePriceState:"ціна закупівлі", clientPriceCheck:"перевірка ціни", doubt:"під питанням", doubtNote:"під питанням", noDiscount:"без знижки", category:"група" };
+var JRN_AREAS = { positions:"Кошторис", expenses:"Витрати", payments:"Оплати", salaries:"Виплати", todo:"Нотатки", teamAssignments:"Команда", clientSends:"Відправка клієнту", approved:"Погодження", partsApproved:"Погодження", approvalLog:"Погодження", supplierChecks:"Звірка з постачальником", status:"Статус", stage:"Етап", client:"Клієнт", details:"Дані об'єкта", title:"Назва об'єкта", files:"Файли", pressureAct:"Гідравлічні випробування", workDiscount:"Знижка на роботи", materialDiscount:"Знижка на матеріали", workStartDate:"Дата початку", workEndDate:"Дата завершення", urgent:"Пріоритет", crewReq:"Запити працівника", crewBought:"Покупки працівника", orders:"Замовлення", ordersSent:"Замовлення", deliveryPlans:"Доставка", rooms:"Приміщення", gotLog:"Отримано", stages:"Етапи", quoteLinks:"Посилання клієнту", completedAt:"Завершення", doneAt:"Завершення",
+  quoteSentAt:"Кошторис надіслано", factualSentAt:"Фактичний кошторис надіслано", actSentAt:"Звіт про випробування надіслано", handoverAt:"Здача об’єкта", handedOverAt:"Здача об’єкта", completedHow:"Завершення",
+  workStartedAt:"Початок робіт", tailsHiddenAt:"Сховано незакрите", matsAt:"Матеріали", estimateLockedAt:"Кошторис зафіксовано", estimateUnlockedAt:"Кошторис відкрито для змін", quoteCourseCheckedAt:"Курс перевірено", money:"Облік", buyLater:"Докупити" };
 function jrnScalar(v){ return v === undefined || v === null || ["string", "number", "boolean"].includes(typeof v); }
 function jrnVal(v){
   if(v === undefined || v === null || v === "") return "—";
@@ -10800,6 +10805,9 @@ function jrnVal(v){
   if(v === false) return "ні";
   if(typeof v === "number") return String(Math.round(v * 100) / 100).replace(".", ",");
   const s = String(v);
+  /* дати й час — по-людськи, а не 2026-12-14T21:49:11.502Z */
+  if(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)){ const d = new Date(s); if(!isNaN(d)) return `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; }
+  if(/^\d{4}-\d{2}-\d{2}$/.test(s)) return `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}`;
   return s.length > 40 ? s.slice(0, 39) + "…" : s;
 }
 function jrnItemName(o){
@@ -10816,15 +10824,30 @@ function jrnChangeText(c){
     const nm = c.n || "позиція";
     if(elem) return c.b === undefined ? `Додано: ${nm}` : `Прибрано: ${nm}`;
     const f = c.path[2], fl = JRN_FIELDS[f];
+    if(c.path.length === 3 && (f === "got" || f === "gotAt")) return `${nm}: ${f === "got" && !c.a ? "знову треба купити" : "отримано / куплено"}`;
     if(fl && c.path.length === 3 && jrnScalar(c.b) && jrnScalar(c.a)) return `${nm}: ${fl} ${jrnVal(c.b)} → ${jrnVal(c.a)}`;
     return `${nm}: ${fl || "змінено"}`;
   }
+  if(top === "gotLog"){
+    if(c.path.length < 2) return "Що купити: оновлено";
+    const o = c.a && typeof c.a === "object" ? c.a : c.b && typeof c.b === "object" ? c.b : null;
+    const nm = c.n || (o && o.n) || "товар";
+    return `Що купити: ${nm} — ${c.path.length > 2 ? "кількість оновлено" : c.b === undefined ? "куплено" : c.a === undefined ? "знову треба купити" : "оновлено"}`;
+  }
   const area = JRN_AREAS[top] || "Інші дані";
   if(elem) return `${area}: ${c.b === undefined ? "додано" : "прибрано"}${jrnItemName(c.b === undefined ? c.a : c.b)}`;
-  if(c.path.length === 1 && jrnScalar(c.b) && jrnScalar(c.a)) return `${area}: ${jrnVal(c.b)} → ${jrnVal(c.a)}`;
+  if(c.path.length === 1 && jrnScalar(c.b) && jrnScalar(c.a)){
+    const ts = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}T/.test(v);
+    if(ts(c.a) && (c.b === undefined || c.b === null || c.b === "")) return `${area}: ${jrnVal(c.a)}`;
+    if(ts(c.a) && ts(c.b)) return `${area}: ще раз ${jrnVal(c.a)}`;
+    if(ts(c.b) && (c.a === undefined || c.a === null || c.a === "")) return `${area}: скасовано`;
+    if(top === "stage") return `Етап: ${JRN_STAGE[c.b] || jrnVal(c.b)} → ${JRN_STAGE[c.a] || jrnVal(c.a)}`;
+    return `${area}: ${jrnVal(c.b)} → ${jrnVal(c.a)}`;
+  }
   return `${area}: змінено`;
 }
-function jrnLines(e){ return Array.from(new Set(e.ch.map(jrnChangeText))); }
+/* порожній список, що з’явився сам (напр. витрат ще не було) — не зміна майстра, у журналі не показуємо */
+function jrnLines(e){ const l = Array.from(new Set(e.ch.filter(c => !(jrnDeepEmpty(c.a) && jrnDeepEmpty(c.b)) && c.path[0] !== "phase").map(jrnChangeText))); return l.length ? l : ["Службові зміни"]; }
 function jrnSummary(e){
   if(e.label) return e.label;
   const l = jrnLines(e);
@@ -13650,7 +13673,7 @@ function sendApply(p, s, at, how){
   }
   approveProject(p, how === "клієнт" ? "клієнт за посиланням" : "вручну майстром");
   if((p.stage || "estimate") === "estimate") p.stage = "procurement";
-  return `Кошторис погоджено (${money(getClientTotal(p))}). Далі — закупівля`;
+  return `Кошторис погоджено (${money(getClientTotal(p))}). Далі — закупівля${buyOn(p) ? " у вкладці «Аудит»" : ""}`;
 }
 /* Погодили по телефону — сторінка клієнта теж показує «Погоджено», щоб він не тиснув удруге */
 function clientSendTellServer(s){
@@ -14397,6 +14420,10 @@ function openHandover(id){
   const report = i.done.length
     ? `<label class="hoRow"><input type="checkbox" id="hoAct" checked onchange="handoverBtn()"><span class="hoChk"></span><span class="hoText"><b>Звіт про гідравлічні випробування</b><small>${i.done.map(x => `${escapeHtml(actShortName(x))} — ${verdict(x)}`).join(" · ")}</small></span></label>`
     : i.plumb ? `<div class="hoRow"><span class="hoChk">!</span><span class="hoText"><b>Гідравлічних випробувань немає</b><small>Клієнт їх не отримає</small></span><button type="button" class="scBtn primary" onclick="closeHandover();openActFor('${p.id}')">Провести</button></div>` : "";
+  /* Опалення в особливостях об’єкта чи в кошторисі, а його випробування немає — нагадуємо (здати можна й так) */
+  const heatNeed = i.plumb && i.done.length > 0 && !(p.pressureAct && (p.pressureAct.systems || []).some(x => x.key === "heat" && actSysDone(x))) && !i.wait.some(x => x.key === "heat")
+    && ((((p.details || {}).features) || []).some(f => /опален|тепла підлога/i.test(String(f))) || (p.positions || []).some(x => x.type === "material" && getPositionMaterialCategory(x) === "heating"));
+  const heatRow = heatNeed ? `<div class="hoRow hoWarn"><span class="hoChk">!</span><span class="hoText"><b>Опалення не випробувано</b><small>На об’єкті є опалення — випробування в звіт не ввійде</small></span><button type="button" class="scBtn" onclick="closeHandover();openActFor('${p.id}')">Провести</button></div>` : "";
   const waitRow = i.wait.length ? `<div class="hoRow hoWarn"><span class="hoChk">!</span><span class="hoText"><b>Ще не завершено: ${escapeHtml(i.wait.map(actShortName).join(", "))}</b><small>У звіт не ввійде</small></span><button type="button" class="scBtn" onclick="closeHandover();openActFor('${p.id}')">Звіт</button></div>` : "";
   /* Нагадування: що ще висить по закупівлі. Нічого не записує — лише веде туди, де це закривається */
   /* «Що купити» — джерело правди для таких об’єктів; старі замовлення рахуємо лише для старих об’єктів */
@@ -14410,7 +14437,7 @@ function openHandover(id){
   el.innerHTML = `<div class="amSheet" role="dialog" aria-label="Здача об’єкта">
     <div class="amHead"><b>Здача об’єкта</b><button type="button" class="amClose" onclick="closeHandover()" aria-label="Закрити">✕</button></div>
     <div class="hoObj">${escapeHtml(projectTitlePlain(p))}</div>
-    <div class="hoList">${report}${waitRow}${est}${tailRow}</div>
+    <div class="hoList">${report}${waitRow}${heatRow}${est}${tailRow}</div>
     <button type="button" class="btnPrimary" id="hoGo" onclick="handoverGo('${p.id}')"></button>
   </div>`;
   handoverBtn();
@@ -24622,7 +24649,7 @@ function renderBuyList(p){
         const payLine = pays.length > 1 ? `<div class="formHint" style="text-align:left;margin:.25rem 0 0">Разом до оплати ≈ <b>${money(pays.reduce((a, x) => a + x.v, 0))}</b></div>` : "";
         return payLine + `<div class="ptFoot" style="border-top:0;padding-top:.25rem"><button type="button" class="ptLink" onclick="openStockPick()">▣ ${n ? `На складі є ${n} поз. з цього списку — взяти` : "Що є на складі"}</button>${buyCheapAvailable(p) ? `<button type="button" class="ptLink" onclick="openBuyCheap()">₴ Де дешевше?</button>` : "<span></span>"}</div>`; })() : ""}
       ${groups.length ? groups.map(groupHtml).join("") : `<div class="ptEmpty" style="border-top:0">✓ Усе куплено</div>`}` : ""}
-      ${(() => { const left = buyLeftovers(p); return left.length ? `<div class="byTitle byLeft">Залишки<small>після змін у кошторисі</small></div>${left.map(x => `<div class="byItem byLeftItem"><span class="byName">${escapeHtml(x.l.n)}<small>${formatQty(x.q)} ${escapeHtml(x.l.u)}${x.l.s ? " · " + escapeHtml(x.l.s) : x.l.w ? " · " + escapeHtml(x.l.w) : ""}${x.gone ? " · прибрано з кошторису" : ""}</small></span><button type="button" class="ptBtn" onclick="buyLeftResolve('${escapeHtml(x.id)}','return')">Повернув</button><button type="button" class="ptBtn" onclick="buyLeftResolve('${escapeHtml(x.id)}','stock')">На склад</button></div>`).join("")}` : ""; })()}
+      ${(() => { const left = buyLeftovers(p); return left.length ? `<div class="byTitle byLeft">Залишки<small>привезли більше, ніж треба, або кошторис зменшили</small></div>${left.map(x => `<div class="byItem byLeftItem"><span class="byName">${escapeHtml(x.l.n)}<small>${formatQty(x.q)} ${escapeHtml(x.l.u)}${x.l.s ? " · " + escapeHtml(x.l.s) : x.l.w ? " · " + escapeHtml(x.l.w) : ""}${x.gone ? " · прибрано з кошторису" : ""}</small></span><button type="button" class="ptBtn" onclick="buyLeftResolve('${escapeHtml(x.id)}','return')">Повернув</button><button type="button" class="ptBtn" onclick="buyLeftResolve('${escapeHtml(x.id)}','stock')">На склад</button></div>`).join("")}` : ""; })()}
       <div class="byTitle byNotesHead"><span>Нотатки${noteHasCrew(p) ? `<small>працівник бачить на своїй сторінці й відмічає виконане</small>` : ""}</span></div>
       ${notes || (planNoteOpen ? "" : `<div class="byNoteHint">Додати — «＋ Додати» внизу → «Нотатку».${noteHasCrew(p) ? " 🔒 — лише для вас, працівник не бачить." : ""}</div>`)}
       ${planNoteOpen ? `<form class="ptNoteForm" onsubmit="event.preventDefault();planNoteAdd()"><input id="planNoteInput" placeholder="Напр.: забрати 10 ельок з попереднього об’єкта" autocomplete="off" enterkeyhint="done">${notePrivBtn(p)}<button type="submit">Додати</button><button type="button" class="ghost" onclick="planNoteCancel()" aria-label="Скасувати">✕</button></form>` : ""}
@@ -24694,12 +24721,15 @@ function buyToggle(posId){
 let arrivedPickup = false;
 function buyArrivedList(p, supplier){ return buyItems(p).filter(pos => buyNeed(p, pos) > 0 && pos.whereK === "sup" && normalizeText(pos.whereS) === normalizeText(supplier) && (arrivedPickup || buySent(pos))); }
 function buyReceive(p, pos, q){
-  q = roundQty(Math.max(0, Math.min(Number(q) || 0, buyNeed(p, pos))));
+  const raw = Math.max(0, Number(q) || 0), need = buyNeed(p, pos);
+  q = roundQty(Math.min(raw, need));
   if(q <= 0) return false;
+  /* привезли більше, ніж треба: зайве не губимо — воно з’явиться в «Залишках» (повернути чи на склад) */
+  const extra = roundQty(Math.max(0, raw - need));
   const prevQ = pos.got ? roundQty(Number((buyLog(p)[pos.id] || {}).q) || 0) : 0;
   pos.got = true; pos.gotAt = new Date().toISOString();
   buyLogSet(p, pos);
-  buyLog(p)[pos.id].q = roundQty(prevQ + q);
+  buyLog(p)[pos.id].q = roundQty(prevQ + q + extra);
   buyStartWorkOnFirst(p);
   return true;
 }
@@ -24759,7 +24789,7 @@ function openArrived(supplier, pickup){
     ${(() => { const est = Math.round(list.reduce((a, pos) => a + (Number(pos.purchasePrice) > 0 ? Number(pos.purchasePrice) * buyNeed(p, pos) : 0), 0));
       return `<label class="arrRow" style="margin:0 0 .5rem"><span>Заплатили постачальнику, ₴<small>піде у витрати об’єкта · пусто — ще не платили</small></span><input id="arrPaid" inputmode="decimal" value="${est > 0 ? String(est) : ""}" placeholder="0"></label>`; })()}
     <button type="button" class="onbPrimary" style="margin:0" onclick="buyArrived(${buyEnc(supplier)})">Усе отримано (${list.length} поз.)</button>
-    <div class="arrHint">Отримали не все? Виправте кількість і натисніть «Записати».</div>
+    <div class="arrHint">Отримали не все або більше? Виправте кількість і натисніть «Записати». Зайве піде в «Залишки».</div>
     <form class="arrList" onsubmit="event.preventDefault();buyArrivedPartial(${buyEnc(supplier)})">
       ${list.map(pos => `<label class="arrRow"><span>${escapeHtml(positionShortName(pos))}<small>треба ${formatQty(buyNeed(p, pos))} ${escapeHtml(pos.unit || "шт")}</small></span><input inputmode="decimal" data-arr="${escapeHtml(pos.id)}" value="${formatQty(buyNeed(p, pos))}"></label>`).join("")}
       <button type="submit" class="hBtn" style="height:2.75rem;width:100%">Записати</button>
@@ -24769,7 +24799,7 @@ function openArrived(supplier, pickup){
 function buyArrivedPartial(supplier){
   const p = buyCur();
   if(!p) return;
-  let full = 0, part = 0;
+  let full = 0, part = 0, extra = 0;
   const paid = buyArrivedPaid(p, supplier);
   document.querySelectorAll("#addMenu [data-arr]").forEach(inp => {
     const pos = (p.positions || []).find(x => x.id === inp.dataset.arr);
@@ -24777,13 +24807,14 @@ function buyArrivedPartial(supplier){
     const need = buyNeed(p, pos);
     const q = parseMoneyInput(String(inp.value || "0").replace(",", "."));
     if(!buyReceive(p, pos, q)) return;
+    if(q > need) extra++;
     if(q >= need) full++; else part++;
   });
   closeAddMenu();
   touchProject(p);
   render();
   const word = "Отримано"; arrivedPickup = false;
-  toast((part ? `Записано: ${full} повністю, ${part} частково — решта лишилась у «Що купити»` : `${word} ✓ ${full} поз.`) + (paid ? ` · у витрати ${money(paid)}` : ""), 3200);
+  toast((part ? `Записано: ${full} повністю, ${part} частково — решта лишилась у «Що купити»` : `${word} ✓ ${full} поз.`) + (extra ? ` · зайве — у «Залишках»` : "") + (paid ? ` · у витрати ${money(paid)}` : ""), 3200);
 }
 
 /* ---- Надіслати список постачальнику (той самий файл і Нова пошта, що й раніше) ---- */
@@ -25533,7 +25564,7 @@ function stockListHtml(search){
     </div>`;
   };
   const head = `<div class="stSum"><span>На складі · ${all.length} ${plural(all.length, "позиція", "позиції", "позицій")}</span><b>${sv.approx ? "≈ " : ""}${money(sv.sum)}</b></div>`;
-  if(!all.length) return head + `<div class="catalogEmpty"><div>Поки порожньо. Сюди потрапляє те, що в «Залишках» об’єкта ви відправили «На склад». Або додайте кнопкою «＋ Нова» вгорі.</div></div>`;
+  if(!all.length) return head + `<div class="catalogEmpty"><div>Поки порожньо. Сюди потрапляє те, що в «Залишках» об’єкта ви відправили «На склад». Або додайте кнопкою «＋ Створити» внизу → «На склад».</div></div>`;
   if(!list.length) return head + `<div class="catalogEmpty"><div>На складі такого немає</div></div>`;
   return head + groups.map(g => `<div class="stSec">
       <div class="stSecHead"><span>${escapeHtml(g.label)}</span><span>${g.positions.length}</span></div>
