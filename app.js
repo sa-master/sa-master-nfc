@@ -218,7 +218,7 @@
    * ГАЛЕРЕЯ
    * ========================================================= */
 
-  const GALLERY_SIZE = 8;
+  const GALLERY_SIZE = 7;
   const AUTOPLAY_MS = 4500;
   let currentSlide = 0;
   let galleryTimer = null;
@@ -271,6 +271,78 @@
     galleryTimer = setInterval(nextSlide, AUTOPLAY_MS);
   }
 
+  /* =========================================================
+   * ІНТЕРАКТИВНЕ «ДО / ПІСЛЯ»
+   * ========================================================= */
+  function initBeforeAfter() {
+    const slide = $('baSlide');
+    const handle = $('baHandle');
+    if (!slide || !handle) return;
+    let dragging = false;
+
+    function setPos(pct) {
+      const p = Math.max(0, Math.min(100, pct));
+      slide.style.setProperty('--p', p + '%');
+      handle.setAttribute('aria-valuenow', String(Math.round(p)));
+      slide.classList.toggle('lo-b', p < 16);
+      slide.classList.toggle('lo-a', p > 84);
+    }
+    function fromEvent(e) {
+      const r = slide.getBoundingClientRect();
+      return ((e.clientX - r.left) / r.width) * 100;
+    }
+    function animateTo(target) {
+      const start = parseFloat(slide.style.getPropertyValue('--p')) || 50;
+      const t0 = performance.now();
+      const dur = 380;
+      (function frame(now) {
+        const k = Math.min(1, (now - t0) / dur);
+        const ease = 1 - Math.pow(1 - k, 3);
+        setPos(start + (target - start) * ease);
+        if (k < 1) requestAnimationFrame(frame);
+      })(t0);
+    }
+
+    // Пальцем/мишею тягнемо лише ручку; решта слайда гортає галерею як раніше
+    handle.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      stopAutoplay();
+      try { handle.setPointerCapture(e.pointerId); } catch (err) {}
+      setPos(fromEvent(e));
+      e.stopPropagation();
+    });
+    handle.addEventListener('pointermove', (e) => { if (dragging) setPos(fromEvent(e)); });
+    const end = (e) => { if (!dragging) return; dragging = false; startAutoplay(); };
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+    ['touchstart', 'touchend', 'mousedown'].forEach((name) => handle.addEventListener(name, (e) => e.stopPropagation(), { passive: true }));
+
+    handle.addEventListener('keydown', (e) => {
+      const cur = parseFloat(slide.style.getPropertyValue('--p')) || 50;
+      if (e.key === 'ArrowLeft') { setPos(cur - 5); e.preventDefault(); }
+      if (e.key === 'ArrowRight') { setPos(cur + 5); e.preventDefault(); }
+    });
+
+    // Тап по написах «До»/«Після» — показати відповідне фото повністю
+    const lb = slide.querySelector('.ba-lb'), la = slide.querySelector('.ba-la');
+    if (lb) lb.addEventListener('click', () => animateTo(100));
+    if (la) la.addEventListener('click', () => animateTo(0));
+
+    // Підказка: ручка один раз «качнеться», щоб було зрозуміло, що її можна тягнути
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setTimeout(() => {
+        if (dragging) return;
+        const seq = [50, 34, 66, 50];
+        let i = 0;
+        (function next() {
+          if (dragging || i >= seq.length) return;
+          animateTo(seq[i++]);
+          setTimeout(next, 420);
+        })();
+      }, 900);
+    }
+  }
+
   function bindGallerySwipe() {
     if (!galleryWindow) return;
 
@@ -310,7 +382,7 @@
 
   function updateLightbox() {
     const image = $('lightboxImage');
-    const slides = document.querySelectorAll('.gs img');
+    const slides = Array.from(document.querySelectorAll('.gs')).map(s => s.querySelector('img.ba-a') || s.querySelector('img'));
 
     if (!image || !slides[lightboxIndex]) return;
 
@@ -640,7 +712,8 @@
     if(requestModal)requestModal.addEventListener('click',event=>{if(event.target===requestModal)closeRequest();});
 
     galleryDots.forEach((dot,index)=>dot.addEventListener('click',()=>{currentSlide=index;updateGallery();startAutoplay();}));
-    document.querySelectorAll('.gs img').forEach((image,index)=>{if(index<GALLERY_SIZE)image.addEventListener('click',()=>openLightbox(index));});
+    document.querySelectorAll('.gs').forEach((slide,index)=>{const image=slide.querySelector('img');if(image&&!slide.classList.contains('ba')&&index<GALLERY_SIZE)image.addEventListener('click',()=>openLightbox(index));});
+    initBeforeAfter();
     if(galleryWindow){galleryWindow.addEventListener('mouseenter',stopAutoplay);galleryWindow.addEventListener('mouseleave',startAutoplay);}
 
     bindGallerySwipe();bindLightbox();updateGallery(false);startAutoplay();bindSocialSwipe();
