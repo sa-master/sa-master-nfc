@@ -3421,7 +3421,10 @@ body.positionDragging{
 .byNotesHead .ptLink{white-space:nowrap;text-transform:none;letter-spacing:0;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Arial,sans-serif;font-size:.875rem;flex:0 0 auto}
 .byNoteHint{font-size:.8125rem;color:var(--tm);line-height:1.45;padding:.375rem 0 .25rem}
 .hRough{font-size:.8125rem;color:var(--ts);font-weight:600;margin-top:.25rem;cursor:pointer}
-.actTag{flex:0 0 auto;font-size:.75rem;color:var(--tm);padding-top:.25rem}
+.actTag{flex:0 0 auto;font-size:.75rem;color:var(--tm);font-weight:700}
+.actSide{flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-end;gap:.25rem}
+.actUndoBtn.back{color:var(--tm)}
+.actRow.undone .actTime{color:var(--tm)}
 .undoBar span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .undoBar button{flex:0 0 auto;background:none;color:#6FC0FF;font-weight:800;font-size:.875rem;padding:.25rem .25rem}
 @media (prefers-color-scheme:dark){.undoBar button{color:var(--p-action)}}
@@ -10628,7 +10631,29 @@ function jrnLogLoad(){
   if(jrnLogCache) return jrnLogCache;
   try{ jrnLogCache = JSON.parse(localStorage.getItem(JRN_KEY) || "{}") || {}; }catch(e){ jrnLogCache = {}; }
   if(typeof jrnLogCache !== "object" || Array.isArray(jrnLogCache)) jrnLogCache = {};
+  if(jrnFoldChains(jrnLogCache)) setTimeout(jrnLogSave, 0);
   return jrnLogCache;
+}
+/* Раніше «Відмінити» додавало записи «Відмінено: …», «Знову: …». Тепер одна дія — один рядок зі станом:
+   ланцюжок згортаємо в початкову дію (відмінена, якщо відмін у ланцюжку непарна кількість). Дані об'єктів не чіпаємо */
+function jrnFoldChains(log){
+  let changed = false;
+  Object.keys(log).forEach(pid => {
+    const list = log[pid] || [];
+    if(!list.some(e => e.undoOf)) return;
+    const byId = new Map(list.map(e => [e.id, e]));
+    const rootOf = e => { let r = e, d = 0; while(r && r.undoOf && d < 500){ r = byId.get(r.undoOf); d++; } return r ? { root: r, depth: d } : null; };
+    const depth = new Map();
+    list.forEach(e => { if(!e.undoOf) return; const r = rootOf(e); if(r) depth.set(r.root.id, Math.max(depth.get(r.root.id) || 0, r.depth)); });
+    log[pid] = list.filter(e => {
+      if(!e.undoOf) return true;
+      if(rootOf(e)) return false;                 /* частина ланцюжка — згортаємо */
+      delete e.undoOf; return true;               /* початкова дія вже випала з журналу — лишаємо як звичайну */
+    });
+    log[pid].forEach(e => { if(depth.has(e.id)){ if(depth.get(e.id) % 2) e.undone = 1; else delete e.undone; } });
+    changed = true;
+  });
+  return changed;
 }
 var JRN_MAX_CHARS = 900000;   /* журнал не має забрати місце в об'єктів */
 function jrnLogSave(){
@@ -10817,40 +10842,69 @@ function jrnApplyBack(p, c){
     return false;
   }
   const cur = parent[seg];
-  if(jrnJ(cur) === jrnJ(c.b)) return true;
-  if(jrnJ(cur) !== jrnJ(c.a)) return false;   /* це поле потім змінили ще раз — не чіпаємо */
+  if(jrnSame(cur, c.b)) return true;
+  if(!jrnSame(cur, c.a)) return false;   /* це поле потім змінили ще раз — не чіпаємо */
   if(c.b === undefined) delete parent[seg]; else parent[seg] = jrnClone(c.b);
   return true;
 }
-function jrnUndo(pid, eid){
+/* «порожньо» в усіх видах однакове: екран сам дописує money:{expense:[]} тощо — це не зміна майстра */
+function jrnDeepEmpty(v){ return jrnEmpty(v) || (Array.isArray(v) ? !v.length : v && typeof v === "object" && Object.values(v).every(jrnDeepEmpty)); }
+function jrnSame(x, y){ return jrnJ(x) === jrnJ(y) || (jrnDeepEmpty(x) && jrnDeepEmpty(y)); }
+function jrnApplyFwd(p, c){
+  let parent = p;
+  for(let i = 0; i < c.path.length - 1; i++){ parent = jrnStep(parent, c.path[i]); if(!parent || typeof parent !== "object") return false; }
+  const seg = c.path[c.path.length - 1];
+  if(Array.isArray(parent) && String(seg).startsWith("#")){
+    const id = String(seg).slice(1);
+    const idx = parent.findIndex(x => x && String(x.id) === id);
+    if(c.b === undefined){ if(idx < 0) parent.splice(Math.min(c.i || 0, parent.length), 0, jrnClone(c.a)); return true; }  /* було додано → додаємо знову */
+    if(c.a === undefined){ if(idx >= 0) parent.splice(idx, 1); return true; }                                              /* було прибрано → прибираємо знову */
+    return false;
+  }
+  const cur = parent[seg];
+  if(jrnSame(cur, c.a)) return true;
+  if(!jrnSame(cur, c.b)) return false;   /* це поле потім змінили ще раз — не чіпаємо */
+  if(c.a === undefined) delete parent[seg]; else parent[seg] = jrnClone(c.a);
+  return true;
+}
+/* «Відмінити» / «Повернути» — та сама дія в журналі, лише стан. Нових записів у журнал не додаємо */
+function jrnToggle(pid, eid){
   const log = jrnLogLoad();
   const e = (log[pid] || []).find(x => x.id === eid);
-  if(!e || e.undone || e.ext) return;
+  if(!e || e.ext) return;
+  const undo = !e.undone;
   let ok = 0, skip = 0;
-  const root = e.ch.find(c => !c.path.length);
-  const orig0 = e.undoOf && (log[pid] || []).find(x => x.id === e.undoOf);
-  const label = e.undoOf ? `Знову: ${orig0 ? jrnSummary(orig0) : jrnSummary(e).replace(/^Відмінено: /, "")}` : `Відмінено: ${jrnSummary(e)}`;
-  jrnWith(label, () => {
-    jrnCtx.undoOf = e.id;
+  const base = jrnBase; jrnBase = null;   /* зміни від відміни/повернення не записуємо окремою дією */
+  try{
+    const root = e.ch.find(c => !c.path.length);
     if(root){
       const idx = projects.findIndex(x => x.id === pid);
-      if(root.b === undefined){ if(idx >= 0){ projects.splice(idx, 1); if(currentProjectId === pid) currentProjectId = null; } ok++; }
-      else if(root.a === undefined){ if(idx < 0) projects.splice(Math.min(root.i || 0, projects.length), 0, jrnClone(root.b)); ok++; }
+      const created = root.b === undefined;
+      if(created === undo){   /* відмінити створення / повернути видалення → прибрати об'єкт */
+        if(idx >= 0){ if(created) e.copy = jrnClone(projects[idx]); projects.splice(idx, 1); if(currentProjectId === pid) currentProjectId = null; }
+      }else{                  /* відмінити видалення / повернути створення → повернути об'єкт */
+        const copy = created ? e.copy : root.b;
+        if(idx < 0 && copy) projects.splice(Math.min(root.i || 0, projects.length), 0, jrnClone(copy));
+        else if(idx < 0) skip++;
+      }
+      if(!skip) ok++;
       saveProjects();
-      return;
+    }else{
+      const p = projects.find(x => x.id === pid);
+      if(!p) skip = e.ch.length;
+      else{
+        (undo ? e.ch.slice().reverse() : e.ch).forEach(c => { if(undo ? jrnApplyBack(p, c) : jrnApplyFwd(p, c)) ok++; else skip++; });
+        touchProject(p);
+      }
     }
-    const p = projects.find(x => x.id === pid);
-    if(!p){ skip = e.ch.length; return; }
-    e.ch.slice().reverse().forEach(c => { if(jrnApplyBack(p, c)) ok++; else skip++; });
-    touchProject(p);
-  });
-  if(!ok && skip){ toast("Не вдалося відмінити: ці дані вже змінено пізніше"); return; }
-  e.undone = 1;
-  if(e.undoOf){ const orig = (log[pid] || []).find(x => x.id === e.undoOf); if(orig) delete orig.undone; }
+  }finally{ jrnBase = base; jrnBaseInit(); }
+  if(!ok && skip){ toast(undo ? "Не вдалося відмінити: ці дані вже змінено пізніше" : "Не вдалося повернути: ці дані вже змінено пізніше"); return; }
+  if(undo) e.undone = 1; else delete e.undone;
   jrnLogSave();
   jrnRefreshScreens();
-  toast(skip ? `Відмінено частково: ${skip} змін пропущено — їх потім змінили ще раз` : "Відмінено", skip ? 4200 : 2200);
+  toast(skip ? `${undo ? "Відмінено" : "Повернуто"} частково: ${skip} змін пропущено — їх потім змінили ще раз` : undo ? "Відмінено" : "Повернуто", skip ? 4200 : 2200);
 }
+function jrnUndo(pid, eid){ jrnToggle(pid, eid); }
 function jrnRefreshScreens(){
   render();
   try{ if(personUi) renderPersonLedger(); }catch(e){}
@@ -10893,7 +10947,7 @@ function renderJrn(){
   const head = jrnLogView ? `Журнал дій · ${escapeHtml(proj && proj.title || "об'єкт")}` : "Журнал дій · усі об'єкти";
   el.innerHTML = `<div class="panel"><div class="panelHead"><strong>${head}</strong><button class="close" onclick="closeJrn()">×</button></div>
   <div class="panelBody" style="padding-bottom:1.25rem">
-    <p class="actHint">Тут кожна ваша зміна. Помилилися — натисніть «Відмінити» біля потрібної дії: повернеться лише вона, решта лишиться як є.</p>
+    <p class="actHint">Тут кожна ваша зміна. «Відмінити» — скасовує лише цю дію, решта лишається. Відмінена дія закреслена; «Повернути» — застосувати її знову.</p>
     ${rows.length ? rows.slice(0, 200).map(([pid, e]) => {
       const lines = jrnLines(e);
       const exists = projects.some(x => x.id === pid);
@@ -10904,7 +10958,7 @@ function renderJrn(){
           ${lines.length > 1 || e.label ? `<details class="actMore"><summary>${lines.length === 1 ? "що змінилось" : `що змінилось · ${lines.length}`}</summary><ul>${lines.slice(0, 40).map(l => `<li>${escapeHtml(l)}</li>`).join("")}${lines.length > 40 ? `<li>і ще ${lines.length - 40}</li>` : ""}</ul></details>` : ""}
           ${!e.undone && !e.ext && jrnSentSomething(e) ? `<div class="actNote">Повідомлення вже пішло. Відміна змінить лише позначки в et.app.</div>` : ""}
         </div>
-        ${e.undone ? `<span class="actTag">відмінено</span>` : e.ext ? "" : `<button type="button" class="actUndoBtn" onclick="jrnUndo('${escapeHtml(pid)}','${escapeHtml(e.id)}')">Відмінити</button>`}
+        ${e.ext ? "" : `<div class="actSide">${e.undone ? `<span class="actTag">відмінено</span>` : ""}<button type="button" class="actUndoBtn${e.undone ? " back" : ""}" onclick="jrnToggle('${escapeHtml(pid)}','${escapeHtml(e.id)}')">${e.undone ? "Повернути" : "Відмінити"}</button></div>`}
       </div>`;
     }).join("") : `<p class="actHint">Поки що нічого. Щойно ви щось зміните, це з'явиться тут.</p>`}
   </div></div>`;
