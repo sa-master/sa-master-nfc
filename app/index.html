@@ -14389,11 +14389,15 @@ function openHandover(id){
     ? `<label class="hoRow"><input type="checkbox" id="hoAct" checked onchange="handoverBtn()"><span class="hoChk"></span><span class="hoText"><b>Звіт про гідравлічні випробування</b><small>${i.done.map(x => `${escapeHtml(actShortName(x))} — ${verdict(x)}`).join(" · ")}</small></span></label>`
     : i.plumb ? `<div class="hoRow"><span class="hoChk">!</span><span class="hoText"><b>Гідравлічних випробувань немає</b><small>Клієнт їх не отримає</small></span><button type="button" class="scBtn primary" onclick="closeHandover();openActFor('${p.id}')">Провести</button></div>` : "";
   const waitRow = i.wait.length ? `<div class="hoRow hoWarn"><span class="hoChk">!</span><span class="hoText"><b>Ще не завершено: ${escapeHtml(i.wait.map(actShortName).join(", "))}</b><small>У звіт не ввійде</small></span><button type="button" class="scBtn" onclick="closeHandover();openActFor('${p.id}')">Звіт</button></div>` : "";
+  /* Нагадування: що ще висить по закупівлі. Нічого не записує — лише веде туди, де це закривається */
+  const t = tailsOpen(p), left = buyOn(p) ? buyLeftovers(p).length : 0;
+  const hang = [t.orders ? `незакритих замовлень: ${t.orders}` : "", t.items ? `«Докупити»: ${t.items} поз.` : "", left ? `нерозібраних залишків: ${left}` : ""].filter(Boolean);
+  const tailRow = hang.length ? `<div class="hoRow hoWarn"><span class="hoChk">!</span><span class="hoText"><b>Закупівля ще не закрита</b><small>${hang.join(" · ")} — здати можна й так</small></span><button type="button" class="scBtn" onclick="handoverTails('${p.id}')">Переглянути</button></div>` : "";
   const est = i.approved ? `<label class="hoRow"><input type="checkbox" id="hoEst" ${i.debt > 0.5 || i.changed ? "checked" : ""} onchange="handoverBtn()"><span class="hoChk"></span><span class="hoText"><b>Фактичний кошторис з оплатами</b><small>${money(getClientTotal(p))} · ${i.debt > 0.5 ? `клієнт винен ${money(i.debt)}` : "сплачено повністю"}${i.changed ? " · кошторис змінювали" : ""}</small></span></label>` : "";
   el.innerHTML = `<div class="amSheet" role="dialog" aria-label="Здача об’єкта">
     <div class="amHead"><b>Здача об’єкта</b><button type="button" class="amClose" onclick="closeHandover()" aria-label="Закрити">✕</button></div>
     <div class="hoObj">${escapeHtml(projectTitlePlain(p))}</div>
-    <div class="hoList">${report}${waitRow}${est}</div>
+    <div class="hoList">${report}${waitRow}${est}${tailRow}</div>
     <button type="button" class="btnPrimary" id="hoGo" onclick="handoverGo('${p.id}')"></button>
   </div>`;
   handoverBtn();
@@ -14817,6 +14821,12 @@ function migrateSentOrders(project){
   if(changed) setTimeout(saveProjects, 0);
 }
 
+function handoverTails(id){
+  const p = projects.find(x => x.id === id); if(!p) return;
+  closeHandover();
+  currentProjectId = id;
+  setProjectTab(buyOn(p) ? "notebook" : "materials");   /* «Що купити» — там і замовлення, і залишки */
+}
 /* ==== Завершений об'єкт: незакриті замовлення й «Докупити» можна сховати — нічого не записується в «Облік» ==== */
 function tailsHidden(p){ return Boolean(p && p.tailsHiddenAt && projectCompleted(p)); }
 function tailsOpen(p){
