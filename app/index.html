@@ -3635,6 +3635,10 @@ body.clientView .catalogRowAction.info,body.clientView .catalogRowAction.edit,bo
 .qdChips button.on{background:var(--p-action);color:#fff}
 .qdHint{font-size:.75rem;color:var(--tm);font-weight:600}
 .amItem.amMain{background:var(--p-action)}
+.tailsBar{display:flex;align-items:center;gap:.75rem;background:var(--card);border-radius:.875rem;padding:.625rem .875rem;margin:0 0 .75rem;color:var(--tm);font-size:.875rem}
+.tailsBar span{flex:1;min-width:0;display:flex;flex-direction:column;gap:.125rem}
+.tailsBar.open b{color:var(--t);font-weight:700}.tailsBar small{font-size:.8125rem}
+.tailsBar button{flex:none;font-weight:700;color:var(--p);background:rgba(10,132,255,.1);border-radius:.625rem;padding:.5rem .75rem}
 .actCard{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;background:var(--card);border-radius:.875rem;padding:.75rem .875rem;margin:0 0 .75rem}
 .actCard .acMain{flex:1 1 12rem;min-width:0;display:flex;flex-direction:column;gap:.25rem}
 .actCard .acMain b{display:flex;align-items:center;gap:.375rem;font-weight:750;color:var(--t);font-size:.9375rem;}
@@ -7713,6 +7717,7 @@ function addBuyLaterItem(){
 }
 
 function renderBuyLater(project){
+  if(tailsHidden(project)) return "";
   const pending = extrasPending(project);
   const done = extrasDone(project);
   const returns = returnsPending(project);
@@ -14636,7 +14641,8 @@ function orderTotal(order){
 
 function orderMoney(project, order){
   const key = normalizeText(order.supplierName);
-  const entries = moneyList(project, "expense").filter(entry => entry.orderId === order.id || (!entry.orderId && !entry.buyLaterId && key && normalizeText(entry.to) === key));
+  /* оплата з «Привезли» у «Що купити» пишеться з supplierName (без orderId і без «Кому») — картка теж її бачить */
+  const entries = moneyList(project, "expense").filter(entry => entry.orderId === order.id || (!entry.orderId && !entry.buyLaterId && key && (normalizeText(entry.to) === key || normalizeText(entry.supplierName || "") === key)));
   const paid = entries.filter(entry => Number(entry.amount) > 0).reduce((s, e) => s + Number(e.amount), 0);
   const refunded = entries.filter(entry => Number(entry.amount) < 0).reduce((s, e) => s - Number(e.amount), 0);
   return { paid, refunded, net: paid - refunded };
@@ -14713,7 +14719,8 @@ function renderOrderCard(project, supplierName){
   const total = order ? orderTotal(order) : lines.reduce((sum, line) => sum + orderLineTotal(line), 0);
   const paid = order ? orderMoney(project, order).net : 0;
   const missing = order ? order.lines.filter(line => line.received === false).length : 0;
-  const received = order && order.status === "received";
+  const posGot = id => { const pos = (project.positions || []).find(x => x.id === id); return Boolean(pos && pos.got); };
+  const received = order && (order.status === "received" || (order.lines.length > 0 && order.lines.every(line => line.positionId && posGot(line.positionId))));
   const meta = [`${lines.length} поз.`];
   if(order && orderDeliveryText(order)) meta.push(orderDeliveryText(order).toLowerCase());
   if(missing) meta.push(`не довезли ${missing}`);
@@ -14756,7 +14763,28 @@ function migrateSentOrders(project){
   if(changed) setTimeout(saveProjects, 0);
 }
 
+/* ==== Завершений об'єкт: незакриті замовлення й «Докупити» можна сховати — нічого не записується в «Облік» ==== */
+function tailsHidden(p){ return Boolean(p && p.tailsHiddenAt && projectCompleted(p)); }
+function tailsOpen(p){
+  const orders = projectOrders(p).filter(o => { const paid = orderMoney(p, o).net, total = orderTotal(o); const all = o.lines.length > 0 && o.lines.every(l => { const pos = (p.positions || []).find(x => x.id === l.positionId); return pos && pos.got; }); return !(paid >= total - 0.5 && (o.status === "received" || all)); }).length;
+  return { orders, items: extrasPending(p).length + returnsPending(p).length };
+}
+function renderTailsBar(p){
+  if(!projectCompleted(p)) return "";
+  const t = tailsOpen(p);
+  if(!t.orders && !t.items) return "";
+  const what = [t.orders ? `${t.orders} ${t.orders === 1 ? "замовлення" : "замовлення"}` : "", t.items ? `${t.items} поз. «Докупити»` : ""].filter(Boolean).join(" · ");
+  if(p.tailsHiddenAt) return `<div class="tailsBar"><span>Приховано: ${what}</span><button type="button" onclick="tailsToggle('${p.id}',false)">Показати</button></div>`;
+  return `<div class="tailsBar open"><span><b>Об’єкт завершено, але не закрито: ${what}</b><small>Якщо все вже враховано в «Обліку» — сховайте. Суми не зміняться</small></span><button type="button" onclick="tailsToggle('${p.id}',true)">Більше не потрібно</button></div>`;
+}
+function tailsToggle(id, hide){
+  const p = projects.find(x => x.id === id); if(!p) return;
+  if(hide) p.tailsHiddenAt = new Date().toISOString(); else delete p.tailsHiddenAt;
+  touchProject(p); render();
+  if(hide) toast("Сховано. В «Облік» нічого не записано");
+}
 function renderOrdersBlock(project){
+  if(tailsHidden(project)) return "";
   migrateSentOrders(project);
   const names = projectOrders(project).map(order => order.supplierName);
   if(!names.length) return "";
@@ -15065,12 +15093,13 @@ function renderMaterialsTab(p){
         <button type="button" onclick="openBuyLaterForm()">🛒 Докупити</button>
         <button type="button" onclick="openProcurementPlan()">⋯ Додатково</button>
       </div>` : ""}
+    ${renderTailsBar(p)}
     ${renderOrdersBlock(p)}
     <div class="estimateBlock">
       ${renderBuyLater(p)}
       ${materials.length && materialsCollapsed(p) ? `
         <button type="button" class="matCollapsed" onclick="toggleMaterialsList('${escapeHtml(p.id)}', true)">
-          <span><b>Кошторис · ${materials.length} поз.</b><small>${extrasPending(p).length || returnsPending(p).length ? "зміни — у «Докупити» і «Повернути» вище" : "усе закуплено"}</small></span>
+          <span><b>Кошторис · ${materials.length} поз.</b><small>${!tailsHidden(p) && (extrasPending(p).length || returnsPending(p).length) ? "зміни — у «Докупити» і «Повернути» вище" : "усе закуплено"}</small></span>
           <span class="matCollapsedGo">Показати / правити</span>
         </button>` : materials.length ? `
         ${["work", "done", "closed"].includes(p.stage) && projectOrders(p).length ? `<button type="button" class="matCollapse" onclick="toggleMaterialsList('${escapeHtml(p.id)}', false)">Згорнути кошторис ↑</button>` : ""}
