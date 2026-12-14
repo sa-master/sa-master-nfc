@@ -291,7 +291,9 @@ let actDraft = null;
 
 function todayIso(){ const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
 /* Дата початку потрібна клієнту, лише поки роботи ще не почались: дата не минула й об’єкт не в роботі */
-function actSysDone(x){ return Boolean(x && x.on && (actPair(x).a || x.manual)); }
+/* Вручну — випробування «зроблено» лише коли майстер сам вписав тиск у кінці й тривалість (не підставлені числа) */
+function actManualDone(x){ return Boolean(x && x.manual && !x.manualPending); }
+function actSysDone(x){ return Boolean(x && x.on && (actPair(x).a || actManualDone(x))); }
 function actSysDate(x, a){
   const ph = actPair(x).a;
   if(ph && ph.at){ const d = new Date(ph.at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
@@ -398,6 +400,7 @@ function actReadForm(){
     if(actNum(x.pressure) !== prev) x.pManual = true;
     if(actNum(x.end) === prev && actNum(x.pressure) !== prev) x.end = x.pressure;
     x.start = x.pressure;
+    if(x.manualPending && actNum(x.end) !== null && actNum(x.minutes) > 0) delete x.manualPending;
     const lk = document.getElementById(`act_leak_${i}`); if(lk) x.leak = lk.value || null;
     const cmx = document.getElementById(`act_cmax_${i}`); if(cmx) x.compMax = actNum(cmx.value);
     x.cond = x.cond || {};
@@ -523,7 +526,7 @@ function renderActSheet(){
   if(!box || !actDraft) return;
   const sys = (x, i) => {
     /* Результат показуємо, коли випробування відбулось: є фото «після» або цифри внесено вручну */
-    const done = Boolean(actPair(x).a) || Boolean(x.manual);
+    const done = Boolean(actPair(x).a) || actManualDone(x);
     const ev = actEval(x);
     const ok = done ? actSysOk(x) : null;
     return `<div class="actSys k-${x.key}">
@@ -847,7 +850,9 @@ function actPhView(i, w){
 }
 function closeActView(){ document.getElementById("actView").classList.add("hidden"); document.getElementById("actViewImg").src = ""; actViewAt = null; }
 function actViewRetake(){ const t = actViewAt; closeActView(); if(t && t.i >= 0) openActCam(t.i, t.w); }
-function actEdit(i){ if(!actDraft) return; actReadForm(); actDraft.systems[i].edit = true; actDraft.systems[i].manual = true; renderActSheet(); setTimeout(() => document.getElementById("act_minutes_" + i)?.focus(), 50); }
+function actEdit(i){ if(!actDraft) return; actReadForm(); const x = actDraft.systems[i];
+  if(!x.manual && !actPair(x).a){ x.manualPending = true; x.end = null; x.minutes = null; }   /* поля порожні — «Герметично» лише після того, як майстер їх заповнить */
+  x.edit = true; x.manual = true; renderActSheet(); setTimeout(() => document.getElementById("act_minutes_" + i)?.focus(), 50); }
 function actPhotoDel(i, which){ if(!actDraft) return; actReadForm(); const x = actDraft.systems[i]; if(x.ph) delete x.ph[which]; renderActSheet(); }
 function actOldPhotoDel(i){ if(!actDraft) return; actReadForm(); actDraft.photos.splice(i, 1); renderActSheet(); }
 function actClientData(project){
