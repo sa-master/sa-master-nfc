@@ -3498,6 +3498,7 @@ body.clientView .catalogRowAction.info,body.clientView .catalogRowAction.edit,bo
 .posRow2 .posName{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:.8125rem;line-height:1.2}
 .posSumCol{width:5rem;min-width:5rem;text-align:right;font-size:.8125rem;font-weight:800;color:var(--t);font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1.2}
 .posSumCol small{display:block;font-size:.625rem;font-weight:600;color:var(--tm)}
+button.posSumCol{background:none;border:0;padding:0;font-family:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .posRow2 .posMeta{display:block;font-size:.6875rem;line-height:1.2;margin-top:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .posRow2 .posMeta .posTag{margin-left:.25rem}
 .posRow2 .posMain{background:none;text-align:left;padding:0;min-width:0}
@@ -9747,7 +9748,9 @@ function finData(){
   const wb = new Set(led.filter(e => e.kind === "expense" && e.expenseId).map(e => e.expenseId));
   d.workerBought = d.expenses.filter(x => wb.has(x.e.id)).reduce((s, x) => s + (Number(x.e.amount) || 0), 0);
   d.paidList = led.filter(e => e.kind === "pay" && inFinPeriod(e.date)).map(e => ({ date:e.date, amount:Number(e.amount) || 0, who:(team.find(t => t.id === e.personId) || {}).name || "", note:e.note || "", projectId:e.projectId }))
-    .concat(d.jobs.flatMap(j => (j.people || []).filter(x => x.paid !== false && Number(x.amount)).map(x => ({ date:j.date, amount:Number(x.amount) || 0, who:x.name || "", note:j.title || "разова робота" }))));
+    .concat(d.jobs.flatMap(j => (j.people || []).filter(x => x.paid !== false && Number(x.amount)).map(x => ({ date:j.date, amount:Number(x.amount) || 0, who:x.name || "", note:j.title || "разова робота" }))))
+    /* «Отримав» на об’єкті (ставиться саме, коли об’єкт завершено) — теж видані гроші, як і на сторінці працівника */
+    .concat(projects.flatMap(p => (p.teamAssignments || []).filter(a => a.personId && a.received !== undefined && Number(a.received)).map(a => ({ date:(p.completedAt || p.doneAt || "").slice(0, 10), amount:Number(a.received) || 0, who:(team.find(t => t.id === a.personId) || {}).name || a.name || "", note:projectTitlePlain(p), projectId:p.id }))).filter(x => inFinPeriod(x.date)));
   d.paidTeam = d.paidList.reduce((s, x) => s + x.amount, 0);
   d.owedList = team.map(t => { const b = personBalance(t.id); return { t, v: Math.max(0, b.balance + b.pending), now: Math.max(0, b.balance) }; }).filter(x => x.v > 0.5);
   d.owed = d.owedList.reduce((s, x) => s + x.v, 0);
@@ -12700,7 +12703,9 @@ function actFactual(project){
   return Boolean(getApproved(project) && isFactualStage(project));
 }
 /* Системи випробовують у різні дні: акт зберігається частинами; клієнту йдуть лише випробувані */
-function actSysDone(x){ return Boolean(x && x.on && (actPair(x).a || x.manual)); }
+/* Вручну — випробування «зроблено» лише коли майстер сам вписав тиск у кінці й тривалість (не підставлені числа) */
+function actManualDone(x){ return Boolean(x && x.manual && !x.manualPending); }
+function actSysDone(x){ return Boolean(x && x.on && (actPair(x).a || actManualDone(x))); }
 function actSysDate(x, a){
   const ph = actPair(x).a;
   if(ph && ph.at){ const d = new Date(ph.at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
@@ -12832,6 +12837,7 @@ function actReadForm(){
     if(actNum(x.pressure) !== prev) x.pManual = true;
     if(actNum(x.end) === prev && actNum(x.pressure) !== prev) x.end = x.pressure;
     x.start = x.pressure;
+    if(x.manualPending && actNum(x.end) !== null && actNum(x.minutes) > 0) delete x.manualPending;
     const lk = document.getElementById(`act_leak_${i}`); if(lk) x.leak = lk.value || null;
     const cmx = document.getElementById(`act_cmax_${i}`); if(cmx) x.compMax = actNum(cmx.value);
     x.cond = x.cond || {};
@@ -12962,7 +12968,7 @@ function renderActSheet(){
   if(!box || !actDraft) return;
   const sys = (x, i) => {
     /* Результат показуємо, коли випробування відбулось: є фото «після» або цифри внесено вручну */
-    const done = Boolean(actPair(x).a) || Boolean(x.manual);
+    const done = Boolean(actPair(x).a) || actManualDone(x);
     const ev = actEval(x);
     const ok = done ? actSysOk(x) : null;
     return `<div class="actSys k-${x.key}">
@@ -13307,7 +13313,9 @@ function actPhView(i, w){
 }
 function closeActView(){ document.getElementById("actView").classList.add("hidden"); document.getElementById("actViewImg").src = ""; actViewAt = null; }
 function actViewRetake(){ const t = actViewAt; closeActView(); if(t && t.i >= 0) openActCam(t.i, t.w); }
-function actEdit(i){ if(!actDraft) return; actReadForm(); actDraft.systems[i].edit = true; actDraft.systems[i].manual = true; renderActSheet(); setTimeout(() => document.getElementById("act_minutes_" + i)?.focus(), 50); }
+function actEdit(i){ if(!actDraft) return; actReadForm(); const x = actDraft.systems[i];
+  if(!x.manual && !actPair(x).a){ x.manualPending = true; x.end = null; x.minutes = null; }   /* поля порожні — «Герметично» лише після того, як майстер їх заповнить */
+  x.edit = true; x.manual = true; renderActSheet(); setTimeout(() => document.getElementById("act_minutes_" + i)?.focus(), 50); }
 function actPhotoDel(i, which){ if(!actDraft) return; actReadForm(); const x = actDraft.systems[i]; if(x.ph) delete x.ph[which]; renderActSheet(); }
 function actOldPhotoDel(i){ if(!actDraft) return; actReadForm(); actDraft.photos.splice(i, 1); renderActSheet(); }
 function saveAct(opt){
@@ -13316,7 +13324,7 @@ function saveAct(opt){
   if(!project || !actDraft) return;
   actReadForm();
   if(!actDraft.systems.some(x => x.on)){ toast("Зробіть фото або впишіть результат хоча б однієї системи"); return; }
-  const pending = actDraft.systems.filter(x => x.on && !actPair(x).a && !x.manual);
+  const pending = actDraft.systems.filter(x => x.on && !actPair(x).a && !actManualDone(x));
   const bad = actDraft.systems.find(x => x.on && actNum(x.pressure) === null);
   if(bad){ toast(`${bad.label}: вкажіть тиск`); return; }
   delete project.actSkip;
@@ -14263,8 +14271,9 @@ let projectTabFor = "";
 
 function defaultProjectTab(project){
   const stage = project.stage || "estimate";
+  if(stage === "closed") return "money";
   if(buyOn(project)) return "notebook";
-  if(stage === "work" || stage === "done" || stage === "closed") return "money";
+  if(stage === "work" || stage === "done") return "money";
   return "estimate";
 }
 
@@ -14390,8 +14399,12 @@ function openHandover(id){
     : i.plumb ? `<div class="hoRow"><span class="hoChk">!</span><span class="hoText"><b>Гідравлічних випробувань немає</b><small>Клієнт їх не отримає</small></span><button type="button" class="scBtn primary" onclick="closeHandover();openActFor('${p.id}')">Провести</button></div>` : "";
   const waitRow = i.wait.length ? `<div class="hoRow hoWarn"><span class="hoChk">!</span><span class="hoText"><b>Ще не завершено: ${escapeHtml(i.wait.map(actShortName).join(", "))}</b><small>У звіт не ввійде</small></span><button type="button" class="scBtn" onclick="closeHandover();openActFor('${p.id}')">Звіт</button></div>` : "";
   /* Нагадування: що ще висить по закупівлі. Нічого не записує — лише веде туди, де це закривається */
-  const t = tailsOpen(p), left = buyOn(p) ? buyLeftovers(p).length : 0;
-  const hang = [t.orders ? `незакритих замовлень: ${t.orders}` : "", t.items ? `«Докупити»: ${t.items} поз.` : "", left ? `нерозібраних залишків: ${left}` : ""].filter(Boolean);
+  /* «Що купити» — джерело правди для таких об’єктів; старі замовлення рахуємо лише для старих об’єктів */
+  const nb = buyOn(p);
+  const t = nb ? { orders: 0, items: buyItems(p).filter(x => x.whereK !== "skip" && buyNeed(p, x) > 0).length } : tailsOpen(p);
+  const left = nb ? buyLeftovers(p).length : 0;
+  const unpaid = nb ? jrnWarnings(p).filter(x => x.kind === "unpaid").length : 0;
+  const hang = [t.orders ? `незакритих замовлень: ${t.orders}` : "", t.items ? `${nb ? "не куплено" : "«Докупити»"}: ${t.items} поз.` : "", unpaid ? `не записано оплату: ${unpaid} пост.` : "", left ? `нерозібраних залишків: ${left}` : ""].filter(Boolean);
   const tailRow = hang.length ? `<div class="hoRow hoWarn"><span class="hoChk">!</span><span class="hoText"><b>Закупівля ще не закрита</b><small>${hang.join(" · ")} — здати можна й так</small></span><button type="button" class="scBtn" onclick="handoverTails('${p.id}')">Переглянути</button></div>` : "";
   const est = i.approved ? `<label class="hoRow"><input type="checkbox" id="hoEst" ${i.debt > 0.5 || i.changed ? "checked" : ""} onchange="handoverBtn()"><span class="hoChk"></span><span class="hoText"><b>Фактичний кошторис з оплатами</b><small>${money(getClientTotal(p))} · ${i.debt > 0.5 ? `клієнт винен ${money(i.debt)}` : "сплачено повністю"}${i.changed ? " · кошторис змінювали" : ""}</small></span></label>` : "";
   el.innerHTML = `<div class="amSheet" role="dialog" aria-label="Здача об’єкта">
@@ -15487,7 +15500,7 @@ function renderPosition(projectId, pos){
         <input inputmode="decimal" enterkeyhint="done" value="${formatQty(qty)}" onfocus="this.select()" onkeydown="if(event.key==='Enter'){this.blur()}" onchange="posQtySet('${prj}','${pid}',this.value)" aria-label="Кількість, ${escapeHtml(unit)}">
         <button type="button" onclick="posQtyStep('${prj}','${pid}',1)" aria-label="Більше">＋</button>
       </div>
-      <span class="posSumCol ${priceSet ? "" : "notSetTxt"}">${priceSet ? `${money(total)}<small>${money(netPrice)}/${escapeHtml(unit)}</small>` : "без ціни"}</span>
+      ${priceSet || clientView ? `<span class="posSumCol ${priceSet ? "" : "notSetTxt"}">${priceSet ? `${money(total)}<small>${money(netPrice)}/${escapeHtml(unit)}</small>` : "без ціни"}</span>` : `<button type="button" class="posSumCol notSetTxt" onclick="tapPosition('${prj}','${pid}')">без ціни</button>`}
     </div>
   `;
 }
@@ -15542,7 +15555,9 @@ function renderPosName(p, pos){
   buyScreen().innerHTML = `<div class="onbInner">
     <div class="onbTop"><button type="button" class="onbBack" onclick="posNameSave()" aria-label="Назад">←</button><span style="font-size:1.25rem;font-weight:800;color:var(--t)">${pos.type === "work" ? "Робота" : "Матеріал"}</span></div>
     <div class="planAdd"><span class="opLabel">Назва в каталозі</span><div class="pnCat">${escapeHtml(catName || "—")}${item && item.article ? `<small>арт. ${escapeHtml(item.article)}${item.manufacturer ? " · " + escapeHtml(item.manufacturer) : ""}</small>` : ""}</div></div>
-    <div class="pnPrice">${Number(pos.price) > 0 ? `${formatQty(pos.qty)} ${escapeHtml(pos.unit || "шт")} × ${money(pos.price)} = <b>${money((Number(pos.price) || 0) * (Number(pos.qty) || 0))}</b>` : "Ціна для клієнта не вказана"}</div>
+    ${(() => { const cp = Number(item && item.price) || 0, pr = Number(pos.price) || 0, u = escapeHtml(pos.unit || "шт");
+      return `<div class="planAdd"><span class="opLabel">Ціна для клієнта, ₴ за ${u}</span><div class="planAddRow"><input id="posPrice" inputmode="decimal" enterkeyhint="done" value="${pr > 0 ? formatQty(pr) : ""}" placeholder="${cp > 0 ? formatQty(cp) : "не вказана"}" autocomplete="off" onfocus="this.select()"></div>
+      <span class="onbNote" style="text-align:left">${pr > 0 ? `${formatQty(pos.qty)} ${u} × ${money(pr)} = <b>${money(pr * (Number(pos.qty) || 0))}</b>` : cp > 0 ? `Порожньо — візьметься ціна з каталогу: ${money(cp)}` : "Без ціни позиція буде в документі з прочерком і не ввійде в суму"}</span></div>`; })()}
     <div class="planAdd"><span class="opLabel">Своя назва — так бачить клієнт</span><div class="planAddRow"><input id="posOwnName" value="${escapeHtml(cleanText(pos.ownName))}" placeholder="${escapeHtml(short)}" autocomplete="off" enterkeyhint="done" onkeydown="if(event.key==='Enter'){event.preventDefault();posNameSave()}"></div>
       <span class="onbNote" style="text-align:left">Порожньо — береться назва з каталогу: «${escapeHtml(short)}»</span></div>
     ${areaBlock(p, pos)}
@@ -15683,6 +15698,18 @@ function posNameSave(){
   const v = cleanText(document.getElementById("posOwnName")?.value);
   const dn = document.getElementById("posDoubtNote");
   if(pos && dn && pos.doubt){ const t = cleanText(dn.value); if(t !== cleanText(pos.doubtNote)){ if(t) pos.doubtNote = t; else delete pos.doubtNote; touchProject(p); } }
+  /* Ціна для клієнта — та сама логіка, що й у старому вікні цін: порожньо при ціні в каталозі — береться каталог */
+  const pin = document.getElementById("posPrice");
+  if(pos && pin){
+    const raw = String(pin.value).replace(/\s/g, "").replace(",", ".");
+    const cat = getPositionCatalogItem(pos);
+    const val = raw ? roundClientPrice(Number(raw) || 0) : (!(Number(pos.price) > 0) && cat && Number(cat.price) > 0 ? roundClientPrice(Number(cat.price)) : 0);
+    if(val > 0 && val !== roundClientPrice(pos.price)){
+      pos.price = val; delete pos.clientPriceCheck;
+      if(cat && !(Number(cat.price) > 0)){ cat.price = val; saveCatalog(); }
+      touchProject(p);
+    }
+  }
   if(pos){
     if(v && v !== cleanText(pos.ownName)){ pos.ownName = v; touchProject(p); }
     else if(!v && pos.ownName){ delete pos.ownName; touchProject(p); }
@@ -24362,7 +24389,9 @@ function npDeliveryLines(plan){
 const BUY_ON = true;
 let buyDoneOpen = false;
 
-function buyOn(p){ return Boolean(BUY_ON && p && ["procurement", "work", "done"].includes(p.stage)); }
+/* Завершений об’єкт, який закуповували через «Що купити», лишається в цьому ж режимі: інакше старі картки замовлень
+   складаються з кошторису заново й показують «Доплатити» / «Докупити» за вже куплене й оплачене */
+function buyOn(p){ return Boolean(BUY_ON && p && (["procurement", "work", "done"].includes(p.stage) || (p.stage === "closed" && p.buyV >= 1))); }
 function buyItems(p){ return (p.positions || []).filter(x => x && x.type === "material" && (Number(x.qty) || 0) > 0); }
 function buyCur(){ return projects.find(item => item.id === currentProjectId); }
 function buyPos(id){ const p = buyCur(); return { p, pos: p && (p.positions || []).find(x => x.id === id) }; }
@@ -24629,8 +24658,10 @@ function buyToggle(posId){
         delete pos.gotExpenseId;
         const prevPrice = Number(pos.purchasePrice) || 0;
         const unit = amount / (need || 1);
-        pos.purchasePrice = Math.round((prevQ > 0 && prevPrice > 0 && pos.purchasePriceState === "confirmed" ? (prevPrice * prevQ + amount) / (prevQ + need) : unit) * 100) / 100;
-        pos.purchasePriceState = "confirmed";
+        /* докупили частину — ціна стає середньою з уже купленим, а не переписує його */
+        const mix = prevQ > 0 && prevPrice > 0;
+        pos.purchasePrice = Math.round((mix ? (prevPrice * prevQ + amount) / (prevQ + need) : unit) * 100) / 100;
+        if(!mix || pos.purchasePriceState === "confirmed") pos.purchasePriceState = "confirmed";
       }
       if(pos.buyLaterOnly) pos.buyLaterDone = true;
     }
