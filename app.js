@@ -218,7 +218,7 @@
    * ГАЛЕРЕЯ
    * ========================================================= */
 
-  const GALLERY_SIZE = 7;
+  const GALLERY_SIZE = 6;
   const AUTOPLAY_MS = 4500;
   let currentSlide = 0;
   let galleryTimer = null;
@@ -275,9 +275,12 @@
    * ІНТЕРАКТИВНЕ «ДО / ПІСЛЯ»
    * ========================================================= */
   function initBeforeAfter() {
-    const slide = $('baSlide');
-    const handle = $('baHandle');
-    if (!slide || !handle) return;
+    document.querySelectorAll('.gs.ba').forEach(initOneBeforeAfter);
+  }
+
+  function initOneBeforeAfter(slide) {
+    const handle = slide.querySelector('.ba-h');
+    if (!handle) return;
     let dragging = false;
 
     function setPos(pct) {
@@ -329,7 +332,7 @@
     if (la) la.addEventListener('click', () => animateTo(0));
 
     // Підказка: ручка один раз «качнеться», щоб було зрозуміло, що її можна тягнути
-    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (slide.dataset.hint && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       setTimeout(() => {
         if (dragging) return;
         const seq = [50, 34, 66, 50];
