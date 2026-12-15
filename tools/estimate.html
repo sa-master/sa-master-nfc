@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Кошторис на сантехнічні роботи: безкоштовно, PDF | SA-MASTER.PRO</title>
+<meta name="description" content="Безкоштовний кошторис на сантехнічні роботи для майстрів: свої розцінки, кількість, знижка й PDF для клієнта. Без реєстрації.">
+<link rel="icon" type="image/png" href="/logo.png">
+<link rel="canonical" href="https://sa-master.pro/tools/estimate.html">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="uk_UA">
+<meta property="og:site_name" content="SA-MASTER.PRO">
+<meta property="og:title" content="Кошторис на сантехнічні роботи">
+<meta property="og:description" content="Безкоштовно: свої розцінки, кількість, знижка й PDF для клієнта.">
+<meta property="og:url" content="https://sa-master.pro/tools/estimate.html">
+
+<link rel="stylesheet" href="shared/tools.css?v=20261121">
+<style>
+.er{border:1px solid var(--ln);border-radius:14px;padding:10px;margin-top:8px;background:rgba(120,130,140,.06)}
+.er .nm{width:100%}
+.er .g4{display:grid;grid-template-columns:1fr 82px 1fr 1fr;gap:8px;margin-top:8px;align-items:end}
+.er label{display:flex;flex-direction:column;gap:4px;font-size:.68rem;font-weight:700;color:var(--tm)}
+.er .formInput{padding:9px 8px;font-size:.95rem;color:var(--t);min-width:0}
+.er .sm{font-size:.95rem;font-weight:700;padding:9px 2px;text-align:right;white-space:nowrap}
+.er .hd{display:flex;gap:8px;align-items:center}
+.er .rx{flex:0 0 34px;height:40px;border-radius:12px;background:rgba(255,59,48,.12);color:#d70015;font-weight:700}
+.er.on{border-color:rgba(52,199,89,.55);background:rgba(52,199,89,.08)}
+.er.miss{border-color:rgba(255,149,0,.7)}
+.mini{width:auto;display:inline-block;margin-top:10px;padding:8px 12px;border-radius:12px;background:rgba(0,122,255,.1);color:var(--p);font-weight:700;font-size:.82rem}
+.sum{display:grid;gap:0}
+.sum div{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--ln);font-size:.95rem}
+.sum div:last-child{border:0}.sum span{color:var(--ts)}.sum .big b{font-size:1.25rem}
+.warn{margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(255,149,0,.18);font-size:.86rem;line-height:1.4}
+.gt{font-weight:700;margin-top:14px}
+</style>
+<script src="shared/stats.js?v=20261127" defer></script>
+</head>
+<body>
+<div class="page">
+  <div class="g hero"><img src="/logo.png" alt=""><div><a href="/">SA-MASTER<span style="font-weight:500;font-size:.8rem">.pro</span></a><small>інструменти для майстрів</small></div></div>
+<div class="navrow"><a href="/tools/">← Усі інструменти</a></div>
+
+  <h1 style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Кошторис на сантехнічні роботи</h1>
+  <div class="g card"><details class="fold"><summary>Ваші дані для PDF</summary><div id="profileBox"></div></details></div>
+
+  <div class="g card">
+    <div class="ttl">Обʼєкт</div>
+    <div class="zr" style="display:grid;grid-template-columns:1fr;gap:8px;margin-top:8px">
+      <input class="formInput" id="pObj" placeholder="Адреса або назва обʼєкта (необовʼязково)">
+    </div>
+    <p class="hint">Заповніть свої розцінки один раз. Вони збережуться на цьому телефоні, і наступного разу лишиться вказати кількість.</p>
+  </div>
+
+  <div id="groups"></div>
+
+  <div class="g card">
+    <div class="ttl">Разом</div>
+    <div class="zr" style="display:grid;grid-template-columns:1fr;gap:8px;margin-top:8px">
+      <label style="display:flex;flex-direction:column;gap:4px;font-size:.7rem;font-weight:700;color:var(--tm)">Знижка, % (необовʼязково)<input class="formInput" id="pDisc" inputmode="decimal" placeholder="0" style="color:var(--t)"></label>
+    </div>
+    <div class="sum" id="sum"></div>
+    <div id="warn"></div>
+  </div>
+
+  <div class="g card">
+    <button type="button" class="btnPrimary" id="btnPdf" style="margin-top:0">Завантажити PDF</button>
+    <button type="button" class="btnSec" id="btnShare">Поділитися</button>
+    <button type="button" class="btnSec" id="btnClear">Очистити кількості</button>
+    <p class="hint">У PDF потрапляють лише позиції, де вказано кількість і ціну. Розцінки й кількості зберігаються тільки на цьому телефоні.</p>
+  </div>
+
+  <p class="ft">© <script>document.write(new Date().getFullYear())</script> SA-MASTER.PRO · Комплексний монтаж сантехніки</p>
+</div>
+<div id="toast"></div>
+
+<script src="shared/store.js?v=20261121"></script>
+<script src="shared/ui.js?v=20261121"></script>
+<script src="shared/profile.js?v=20261121"></script>
+<script src="shared/doc.js?v=20261130"></script>
+<script>
+"use strict";
+const { esc, toast, num, f2 } = SMUI;
+const $ = id => document.getElementById(id);
+const KEY = "sm_estimate_v1";
+const money = n => (Math.round(n * 100) / 100).toLocaleString("uk-UA", { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + " ₴";
+
+/* Типові роботи без цін. Назви й одиниці майстер може змінити, зайве видалити, своє додати. */
+const TEMPLATE = [
+  { t: "Водопостачання", r: [["Прокладка труб ХВП/ГВП до точки", "точка"], ["Монтаж розподільчого вузла", "шт"], ["Монтаж бойлера", "шт"], ["Монтаж системи очищення води", "компл."]] },
+  { t: "Каналізація", r: [["Монтаж каналізації до точки", "точка"], ["Монтаж відводу / стояка", "м.п."]] },
+  { t: "Сантехприлади", r: [["Монтаж інсталяції унітаза", "шт"], ["Монтаж підвісного унітаза", "шт"], ["Монтаж ванни", "шт"], ["Монтаж душового піддону / кабіни", "шт"], ["Монтаж змішувача", "шт"], ["Монтаж раковини / тумби", "шт"], ["Підключення пральної / посудомийної машини", "шт"]] },
+  { t: "Випробування", r: [["Гідравлічне випробування системи", "компл."]] }
+];
+let uid = 0;
+const row = (n, u) => ({ id: ++uid, n: n || "", u: u || "шт", p: "", q: "" });
+const fresh = () => ({ obj: "", disc: "", groups: TEMPLATE.map(g => ({ t: g.t, r: g.r.map(x => row(x[0], x[1])) })).concat([{ t: "Інше", r: [] }]) });
+let S;
+function load() {
+  try { const d = JSON.parse(localStorage.getItem(KEY) || "null"); if (d && Array.isArray(d.groups)) { d.groups.forEach(g => (g.r || (g.r = [])).forEach(r => { if (r.id > uid) uid = r.id; })); return d; } } catch (e) {}
+  return fresh();
+}
+let tm = null;
+function save() { clearTimeout(tm); tm = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }, 300); }
+S = load();
+
+const rowSum = r => num(r.p) * num(r.q);
+const active = r => num(r.q) > 0 && num(r.p) > 0;
+function totals() {
+  const sub = S.groups.reduce((a, g) => a + g.r.filter(active).reduce((b, r) => b + rowSum(r), 0), 0);
+  const d = Math.min(100, Math.max(0, num(S.disc))), off = Math.round(sub * d) / 100;
+  return { sub, d, off, total: sub - off };
+}
+
+function renderGroups() {
+  $("groups").innerHTML = S.groups.map((g, gi) => '<div class="g card"><div class="ttl">' + esc(g.t) + "</div>" +
+    g.r.map((r, ri) => '<div class="er" data-g="' + gi + '" data-r="' + ri + '"><div class="hd"><input class="formInput nm" data-f="n" value="' + esc(r.n) + '" placeholder="Назва роботи"><button type="button" class="rx" data-del="1" aria-label="Видалити позицію">×</button></div>' +
+      '<div class="g4"><label>Кількість<input class="formInput" data-f="q" inputmode="decimal" value="' + esc(r.q) + '" placeholder="0"></label><label>Од.<input class="formInput" data-f="u" value="' + esc(r.u) + '"></label><label>Ціна, ₴<input class="formInput" data-f="p" inputmode="decimal" value="' + esc(r.p) + '" placeholder="0"></label><div class="sm" data-sum="1"></div></div></div>').join("") +
+    '<button type="button" class="mini" data-add="' + gi + '">+ Своя позиція</button></div>').join("");
+  document.querySelectorAll(".er").forEach(paintRow);
+  paintTotals();
+}
+function paintRow(el) {
+  const r = S.groups[+el.dataset.g].r[+el.dataset.r]; if (!r) return;
+  el.classList.toggle("on", active(r));
+  el.classList.toggle("miss", num(r.q) > 0 && !(num(r.p) > 0));
+  el.querySelector("[data-sum]").textContent = active(r) ? money(rowSum(r)) : "";
+}
+function paintTotals() {
+  const t = totals();
+  $("sum").innerHTML = '<div><span>Сума робіт</span><b>' + money(t.sub) + "</b></div>" + (t.d > 0 ? "<div><span>Знижка " + f2(t.d) + " %</span><b>−" + money(t.off) + "</b></div>" : "") + '<div class="big"><span>До сплати</span><b>' + money(t.total) + "</b></div>";
+  const miss = S.groups.some(g => g.r.some(r => num(r.q) > 0 && !(num(r.p) > 0)));
+  $("warn").innerHTML = miss ? '<div class="warn">Є позиції з кількістю, але без ціни. Вони не входять у суму й PDF.</div>' : "";
+}
+
+$("groups").addEventListener("input", e => {
+  const el = e.target.closest(".er"), f = e.target.dataset.f; if (!el || !f) return;
+  S.groups[+el.dataset.g].r[+el.dataset.r][f] = e.target.value;
+  paintRow(el); paintTotals(); save();
+});
+$("groups").addEventListener("click", e => {
+  const add = e.target.closest("[data-add]"), del = e.target.closest("[data-del]");
+  if (add) { S.groups[+add.dataset.add].r.push(row("", "шт")); renderGroups(); save(); const l = $("groups").querySelectorAll(".card")[+add.dataset.add].querySelectorAll(".nm"); if (l.length) l[l.length - 1].focus(); }
+  else if (del) { const el = del.closest(".er"); S.groups[+el.dataset.g].r.splice(+el.dataset.r, 1); renderGroups(); save(); }
+});
+$("pObj").value = S.obj || ""; $("pDisc").value = S.disc || "";
+$("pObj").addEventListener("input", e => { S.obj = e.target.value; save(); });
+$("pDisc").addEventListener("input", e => { S.disc = e.target.value; paintTotals(); save(); });
+$("btnClear").addEventListener("click", () => { S.groups.forEach(g => g.r.forEach(r => { r.q = ""; })); S.disc = ""; $("pDisc").value = ""; renderGroups(); save(); toast("Кількості очищено, розцінки збережено"); });
+
+SMProfile.mount($("profileBox"));
+
+/* ---------- PDF ---------- */
+async function paperEl() {
+  const prof = await SMProfile.get(), t = totals();
+  const body = S.groups.map(g => {
+    const rs = g.r.filter(active); if (!rs.length) return "";
+    return '<tr><td colspan="5" style="font-weight:700;padding-top:10px">' + esc(g.t) + "</td></tr>" + rs.map(r => "<tr><td></td><td>" + esc(r.n || "Робота") + '</td><td class="r">' + f2(num(r.q)) + " " + esc(r.u) + '</td><td class="r">' + money(num(r.p)) + '</td><td class="r">' + money(rowSum(r)) + "</td></tr>").join("");
+  }).join("");
+  const el = document.createElement("div"); el.className = "paper";
+  el.innerHTML = SMProfile.headerHtml(prof) + '<div class="docH">Кошторис на роботи</div><div class="docSub">' + (S.obj ? esc(S.obj) + " · " : "") + SMUI.dateLabel(Date.now()) + "</div>" +
+    '<div class="docBlock"><table class="docT"><tr><th></th><th>Робота</th><th class="r">Кількість</th><th class="r">Ціна</th><th class="r">Сума</th></tr>' + body + "</table></div>" +
+    '<div class="docBlock docTot"><div><span>Сума робіт</span><b>' + money(t.sub) + "</b></div>" + (t.d > 0 ? "<div><span>Знижка " + f2(t.d) + " %</span><b>−" + money(t.off) + "</b></div>" : "") + '<div class="big"><span>До сплати</span><b>' + money(t.total) + "</b></div></div>";
+  return el;
+}
+async function makePdf(btn, mode) {
+  if (!S.groups.some(g => g.r.some(active))) { toast("Вкажіть кількість і ціну хоча б в одній позиції"); return; }
+  const t0 = btn.textContent; btn.disabled = true; btn.textContent = "Готуємо PDF…";
+  try {
+    const blob = await SMDoc.pdf(await paperEl()), name = "kostorys-" + new Date().toISOString().slice(0, 10) + ".pdf";
+    if (window.SMStats) SMStats.event("zvit-pdf-kostorys");
+    if (mode === "share") { const r = await SMDoc.share(blob, name, S.obj || "Кошторис"); if (r === "downloaded") toast("Поділитися з цього браузера не вдалося. PDF завантажено."); }
+    else SMDoc.download(blob, name);
+  } catch (e) { toast("Не вдалося створити PDF. Перевірте звʼязок і спробуйте ще раз."); }
+  finally { btn.disabled = false; btn.textContent = t0; }
+}
+$("btnPdf").addEventListener("click", e => makePdf(e.currentTarget, "download"));
+$("btnShare").addEventListener("click", e => makePdf(e.currentTarget, "share"));
+renderGroups();
+</script>
+</body>
+</html>
