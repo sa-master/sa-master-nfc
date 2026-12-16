@@ -15527,7 +15527,7 @@ function renderPosition(projectId, pos){
         <input inputmode="decimal" enterkeyhint="done" value="${formatQty(qty)}" onfocus="this.select()" onkeydown="if(event.key==='Enter'){this.blur()}" onchange="posQtySet('${prj}','${pid}',this.value)" aria-label="Кількість, ${escapeHtml(unit)}">
         <button type="button" onclick="posQtyStep('${prj}','${pid}',1)" aria-label="Більше">＋</button>
       </div>
-      ${priceSet || clientView ? `<span class="posSumCol ${priceSet ? "" : "notSetTxt"}">${priceSet ? `${money(total)}<small>${money(netPrice)}/${escapeHtml(unit)}</small>` : "без ціни"}</span>` : `<button type="button" class="posSumCol notSetTxt" onclick="tapPosition('${prj}','${pid}')">без ціни</button>`}
+      ${clientView ? `<span class="posSumCol ${priceSet ? "" : "notSetTxt"}">${priceSet ? `${money(total)}<small>${money(netPrice)}/${escapeHtml(unit)}</small>` : "без ціни"}</span>` : `<button type="button" class="posSumCol ${priceSet ? "" : "notSetTxt"}" onclick="tapPrice('${prj}','${pid}')" aria-label="Змінити ціну">${priceSet ? `${money(total)}<small>${money(netPrice)}/${escapeHtml(unit)}</small>` : "без ціни"}</button>`}
     </div>
   `;
 }
@@ -18037,6 +18037,12 @@ document.addEventListener("scroll", event => {
     document.querySelector(".projectWorkspace")?.classList.toggle("headCollapsed", next);
   }
 }, true);
+/* Натиснули на суму позиції — те саме вікно позиції, одразу в полі ціни */
+function tapPrice(projectId, positionId){
+  if(Date.now() - lastScrollAt < 450) return;
+  openPosName(projectId, positionId);
+  setTimeout(() => { const el = document.getElementById("posPrice"); if(el){ el.scrollIntoView({ block:"center" }); el.focus(); el.select(); } }, 80);
+}
 function tapPosition(projectId, positionId){
   if(Date.now() - lastScrollAt < 450) return;
   openPosName(projectId, positionId);
