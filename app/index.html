@@ -2983,6 +2983,7 @@ body.positionDragging{
 }
 
 .quoteSection{margin:0 1.125rem 1.25rem}
+.quoteSubHead{display:flex;justify-content:space-between;gap:.5rem;padding:.45rem 0 .2rem;margin-top:.25rem;font-size:.75rem;font-weight:800;letter-spacing:.02em;color:var(--blue, #0a6cff);border-bottom:1px solid rgba(10,108,255,.25)}
 .quoteSectionHead{
   padding:.375rem 0 .375rem .5rem;
   border:0;
@@ -7413,6 +7414,24 @@ function supplierOfferPrice(offer, kind){
   return Number.isFinite(price) && price > 0 ? price : 0;
 }
 
+/* Етап роботи в кошторисі: своя позначка позиції → етап з каталогу → за назвою (як у каталозі) */
+function guessWorkStage(name){
+  const n = String(name || "").toLowerCase();
+  if(/унітаз|умивальник|ванн|душ|змішувач|рушникосушк|радіатор|пральн|бойлер|чистов/i.test(n) && !/розведення|монтаж колектора|монтаж фільтра|монтаж інсталяц|монтах вбудуван|монтаж вбудуван|монтаж трапа|опресування|пусконалагодження/i.test(n)) return /бойлер|фільтр/i.test(n) ? "rough" : "finish";
+  return "rough";
+}
+function posWorkStage(pos){
+  if(!pos || pos.type !== "work") return "";
+  if(pos.workStage === "rough" || pos.workStage === "finish") return pos.workStage;
+  const item = getPositionCatalogItem(pos);
+  if(item && (item.stage === "rough" || item.stage === "finish")) return item.stage;
+  return guessWorkStage(pos.name || pos.clientName);
+}
+/* Розбити роботи на чорнові й чистові — лише коли є обидва */
+function splitWorkStages(list){
+  const rough = list.filter(x => posWorkStage(x) !== "finish"), finish = list.filter(x => posWorkStage(x) === "finish");
+  return rough.length && finish.length ? { rough, finish } : null;
+}
 function getPositionCatalogItem(position){
   return position && position.catalogId ? catalog.find(item => item.id === position.catalogId) : null;
 }
@@ -10794,7 +10813,7 @@ function jrnPush(pid, ch, ctx, proj){
 }
 
 /* ---- Текст для людини ---- */
-var JRN_FIELDS = { qty:"кількість", price:"ціна", purchasePrice:"ціна закупівлі", name:"назва", ownName:"назва", fullName:"назва", unit:"одиниця", whereK:"де брати", whereS:"де брати", plannedSupplierName:"постачальник", fromStockQty:"зі складу", stockTaken:"зі складу", buyLater:"купити пізніше", selfBuys:"купує клієнт", isFixture:"прилад", catalogId:"товар", buySent:"надіслано постачальнику", buyNeed:"треба купити", npShip:"Нова пошта",
+var JRN_FIELDS = { qty:"кількість", price:"ціна", workStage:"етап", purchasePrice:"ціна закупівлі", name:"назва", ownName:"назва", fullName:"назва", unit:"одиниця", whereK:"де брати", whereS:"де брати", plannedSupplierName:"постачальник", fromStockQty:"зі складу", stockTaken:"зі складу", buyLater:"купити пізніше", selfBuys:"купує клієнт", isFixture:"прилад", catalogId:"товар", buySent:"надіслано постачальнику", buyNeed:"треба купити", npShip:"Нова пошта",
   got:"отримано", gotAt:"отримано", sentAt:"надіслано постачальнику", sentQty:"надіслано постачальнику", gotExpenseIds:"оплата", gotExpenseId:"оплата", gotPriceBefore:"ціна закупівлі", purchasePriceState:"ціна закупівлі", clientPriceCheck:"перевірка ціни", doubt:"під питанням", doubtNote:"під питанням", noDiscount:"без знижки", category:"група" };
 var JRN_AREAS = { positions:"Кошторис", expenses:"Витрати", payments:"Оплати", salaries:"Виплати", todo:"Нотатки", teamAssignments:"Команда", clientSends:"Відправка клієнту", approved:"Погодження", partsApproved:"Погодження", approvalLog:"Погодження", supplierChecks:"Звірка з постачальником", status:"Статус", stage:"Етап", client:"Клієнт", details:"Дані об'єкта", title:"Назва об'єкта", files:"Файли", pressureAct:"Гідравлічні випробування", workDiscount:"Знижка на роботи", materialDiscount:"Знижка на матеріали", workStartDate:"Дата початку", workEndDate:"Дата завершення", urgent:"Пріоритет", crewReq:"Запити працівника", crewBought:"Покупки працівника", orders:"Замовлення", ordersSent:"Замовлення", deliveryPlans:"Доставка", rooms:"Приміщення", gotLog:"Отримано", stages:"Етапи", quoteLinks:"Посилання клієнту", completedAt:"Завершення", doneAt:"Завершення",
   quoteSentAt:"Кошторис надіслано", factualSentAt:"Фактичний кошторис надіслано", actSentAt:"Звіт про випробування надіслано", handoverAt:"Здача об’єкта", handedOverAt:"Здача об’єкта", completedHow:"Завершення",
@@ -11850,6 +11869,20 @@ function formatQuoteDate(value){
   }).format(date);
 }
 
+/* У документі клієнта: роботи — один розділ і одна сума, але всередині підзаголовки «Чорнові» / «Чистові» з їхніми сумами */
+/* Підзаголовок етапу перед i-ю позицією розділу «РОБОТИ» (порядок уже «чорнові, потім чистові») */
+function stageHeadAt(title, positions, i){
+  if(title !== "РОБОТИ" || !splitWorkStages(positions)) return "";
+  const cur = posWorkStage(positions[i]) === "finish" ? "finish" : "rough";
+  const prev = i > 0 ? (posWorkStage(positions[i - 1]) === "finish" ? "finish" : "rough") : "";
+  return cur !== prev ? (cur === "finish" ? "Чистові роботи" : "Чорнові роботи") : "";
+}
+function quoteStageRows(title, positions, rowFn, sumFn){
+  const st = title === "РОБОТИ" ? splitWorkStages(positions) : null;
+  if(!st) return positions.map(rowFn).join("");
+  const part = (label, list) => `<div class="quoteSubHead"><span>${label}</span><span>${money(sumFn(list))}</span></div>` + list.map(rowFn).join("");
+  return part("Чорнові роботи", st.rough) + part("Чистові роботи", st.finish);
+}
 function renderQuotePreviewSection(title, positions, discountPercent, discountAmount, whole){
   if(!positions.length) return "";
   if(whole){
@@ -11859,7 +11892,7 @@ function renderQuotePreviewSection(title, positions, discountPercent, discountAm
     <section class="quoteSection">
       <div class="quoteSectionHead">${escapeHtml(title)}</div>
       <div class="quoteTableHead"><span>Позиція</span><span>К-сть</span><span>Ціна</span><span>Сума</span></div>
-      ${positions.map(pos => {
+      ${quoteStageRows(title, positions, pos => {
         const qty = Number(pos.qty) || 1;
         const price = roundClientPrice(pos.price);
         const lineName = pos.clientName !== undefined ? pos.clientName : positionClientName(pos);
@@ -11871,7 +11904,7 @@ function renderQuotePreviewSection(title, positions, discountPercent, discountAm
             <div class="quoteLinePrice">${price > 0 ? money(price) : "—"}</div>
             <div class="quoteLineTotal">${price > 0 ? money(wholeLine(pos)) : "—"}</div>
           </div>`;
-      }).join("")}
+      }, list => wholeSum(list))}
       <div class="quoteSectionTotal"><span>Разом</span><span>${money(sum)}</span></div>
       ${disc > 0 ? `
         <div class="quoteSectionTotal quoteSectionDiscount"><span>Знижка</span><span>−${money(disc)}</span></div>
@@ -11895,7 +11928,7 @@ function renderQuotePreviewSection(title, positions, discountPercent, discountAm
         <span>Ціна</span>
         <span>Сума</span>
       </div>
-      ${positions.map(pos => {
+      ${quoteStageRows(title, positions, pos => {
         const qty = Number(pos.qty) || 1;
         const price = Number(pos.price) || 0;
         const unit = pos.unit || "шт";
@@ -11911,7 +11944,7 @@ function renderQuotePreviewSection(title, positions, discountPercent, discountAm
             <div class="quoteLineTotal">${price > 0 ? money(itemTotal) : "—"}</div>
           </div>
         `;
-      }).join("")}
+      }, list => list.reduce((sum, pos) => { const pr = Number(pos.price) || 0; return sum + (pos.noDiscount ? pr : pr * (1 - linePercent / 100)) * (Number(pos.qty) || 1); }, 0))}
       ${linePercent > 0 && (Number(discountAmount) || 0) >= 0.5 ? `
         <div class="quoteSectionTotal quoteSectionDiscount">
           <span>Знижку ${linePercent}% враховано в цінах</span>
@@ -12585,7 +12618,7 @@ function renderQuotePreview(){
     return;
   }
 
-  const works = positions.filter(pos => pos.type === "work");
+  const works = (list => { const st = splitWorkStages(list); return st ? st.rough.concat(st.finish) : list; })(positions.filter(pos => pos.type === "work"));
   const allMaterials = approvedSnapshot
     ? positions.filter(pos => pos.type === "material")
     : groupMaterialPositions(positions.filter(pos => pos.type === "material")).flatMap(group => group.positions);
@@ -13891,6 +13924,7 @@ function quoteXlsxRows(data){
       rows.push(["№", "Позиція", "Бренд", "К-сть", "Од.", "Ціна, ₴", "Сума, ₴"]);
       const first = rows.length + 1;
       section.positions.forEach((pos, index) => {
+        { const h = stageHeadAt(section.title, section.positions, index); if(h) rows.push(["", h]); }
         const price = roundClientPrice(pos.price);
         const name = pos.clientName !== undefined ? pos.clientName : positionClientName(pos);
         const brand = pos.brand !== undefined ? pos.brand : positionBrand(pos);
@@ -13919,6 +13953,7 @@ function quoteXlsxRows(data){
     const first = rows.length + 1;
     let sectionSum = 0;
     section.positions.forEach((pos, index) => {
+      { const h = stageHeadAt(section.title, section.positions, index); if(h) rows.push(["", h]); }
       const qty = Number(pos.qty) || 1;
       const price = Number(pos.price) || 0;
       const net = pos.noDiscount ? price : price * (1 - percent / 100);
@@ -13996,7 +14031,7 @@ function clientPageSections(data){
   const r2 = v => Math.round(v * 100) / 100;
   return (data.sections || []).map(section => {
     const percent = Number(section.percent) || 0;
-    const items = section.positions.map(pos => {
+    const items = section.positions.map((pos, idx) => {
       const qty = roundQty(Number(pos.qty) || 1);
       const name = pos.clientName !== undefined ? pos.clientName : positionClientName(pos);
       const brand = pos.brand !== undefined ? pos.brand : positionBrand(pos);
@@ -14007,7 +14042,7 @@ function clientPageSections(data){
         price = raw > 0 ? Math.round((pos.noDiscount ? raw : raw * (1 - percent / 100)) * 100) / 100 : 0;
         line = price > 0 ? r2(qty * price) : 0;
       }
-      return { n: String(name || ""), b: String(brand || "") || undefined, q: qty, u: pos.unit || "шт", p: price, s: line };
+      return { n: String(name || ""), b: String(brand || "") || undefined, q: qty, u: pos.unit || "шт", p: price, s: line, h: stageHeadAt(section.title, section.positions, idx) || undefined };
     });
     const sum = r2(items.reduce((a, x) => a + x.s, 0));
     const disc = data.whole ? Math.round(Number(section.amount) || 0) : 0;
@@ -14676,10 +14711,15 @@ function estimateGroups(list){
   const groups = groupMaterialPositions(list.filter(x => !isDoubt(x)));
   return doubt.length ? [{ label:"? ПІД ПИТАННЯМ", positions:doubt }].concat(groups) : groups;
 }
+function renderWorksStages(list, projectId, percent){
+  const st = splitWorkStages(list);
+  if(!st) return renderEstimateSection("РОБОТИ", list, projectId, percent);
+  return renderEstimateSection("ЧОРНОВІ РОБОТИ", st.rough, projectId, percent) + renderEstimateSection("ЧИСТОВІ РОБОТИ", st.finish, projectId, percent);
+}
 function renderWorksSplit(works, projectId, percent){
-  if(clientView) return renderEstimateSection("РОБОТИ", works, projectId, percent);
+  if(clientView) return renderWorksStages(works, projectId, percent);
   const doubt = works.filter(isDoubt);
-  return (doubt.length ? renderEstimateSection("? ПІД ПИТАННЯМ", doubt, projectId, percent) : "") + renderEstimateSection("РОБОТИ", works.filter(x => !isDoubt(x)), projectId, percent);
+  return (doubt.length ? renderEstimateSection("? ПІД ПИТАННЯМ", doubt, projectId, percent) : "") + renderWorksStages(works.filter(x => !isDoubt(x)), projectId, percent);
 }
 function renderWorksTab(p){
   const works = (p.positions || []).filter(x => x.type === "work");
@@ -15590,6 +15630,9 @@ function renderPosName(p, pos){
       <span class="onbNote" style="text-align:left">${pr > 0 ? `${formatQty(pos.qty)} ${u} × ${money(pr)} = <b>${money(pr * (Number(pos.qty) || 0))}</b>` : cp > 0 ? `Порожньо — візьметься ціна з каталогу: ${money(cp)}` : "Без ціни позиція буде в документі з прочерком і не ввійде в суму"}</span></div>`; })()}
     <div class="planAdd"><span class="opLabel">Своя назва — так бачить клієнт</span><div class="planAddRow"><input id="posOwnName" value="${escapeHtml(cleanText(pos.ownName))}" placeholder="${escapeHtml(short)}" autocomplete="off" enterkeyhint="done" onkeydown="if(event.key==='Enter'){event.preventDefault();posNameSave()}"></div>
       <span class="onbNote" style="text-align:left">Порожньо — береться назва з каталогу: «${escapeHtml(short)}»</span></div>
+    ${pos.type === "work" ? (() => { const cur = (buyUi && buyUi.stagePick) || posWorkStage(pos);
+      return `<div class="planAdd"><span class="opLabel">Етап</span><div class="chips" id="posStageChips">${[["rough", "Чорновий"], ["finish", "Чистовий"]].map(([k, t]) => `<button type="button" class="chip ${cur === k ? "active" : ""}" data-value="${k}" onclick="posStagePick('${k}')">${t}</button>`).join("")}</div>
+      <span class="onbNote" style="text-align:left">У кошторисі роботи стоять групами «Чорнові» і «Чистові»${getPositionCatalogItem(pos) ? ". Запам’ятається і в каталозі — для наступних кошторисів" : ""}</span></div>`; })() : ""}
     ${areaBlock(p, pos)}
     <div class="planAdd"><span class="opLabel">Під питанням</span>
       <button type="button" class="doubtTgl ${pos.doubt ? "on" : ""}" onclick="posDoubtToggle()">${pos.doubt ? "? Під питанням — натисніть, щоб зняти" : "Позначити «під питанням»"}</button>
@@ -15713,6 +15756,10 @@ function posNameDelete(){
   touchProject(p);
   closeBuyScreen();
 }
+function posStagePick(k){
+  if(buyUi) buyUi.stagePick = k;
+  document.querySelectorAll("#posStageChips .chip").forEach(c => c.classList.toggle("active", c.dataset.value === k));
+}
 function posDoubtToggle(){
   const { p, pos } = buyPos(buyUi && buyUi.posId);
   if(!pos) return;
@@ -15729,6 +15776,14 @@ function posNameSave(){
   const dn = document.getElementById("posDoubtNote");
   if(pos && dn && pos.doubt){ const t = cleanText(dn.value); if(t !== cleanText(pos.doubtNote)){ if(t) pos.doubtNote = t; else delete pos.doubtNote; touchProject(p); } }
   /* Ціна для клієнта — та сама логіка, що й у старому вікні цін: порожньо при ціні в каталозі — береться каталог */
+  /* Етап роботи: у позиції і в каталозі (щоб наступні кошториси одразу ділились правильно) */
+  const sp = buyUi && buyUi.stagePick;
+  if(pos && pos.type === "work" && (sp === "rough" || sp === "finish") && sp !== posWorkStage(pos)){
+    pos.workStage = sp;
+    const ci = getPositionCatalogItem(pos);
+    if(ci && ci.stage !== sp){ ci.stage = sp; saveCatalog(); }
+    touchProject(p);
+  }
   const pin = document.getElementById("posPrice");
   if(pos && pin){
     const raw = String(pin.value).replace(/\s/g, "").replace(",", ".");
