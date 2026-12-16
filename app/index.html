@@ -3248,6 +3248,7 @@ body.positionDragging{
 .posRow:active{background:rgba(120,120,128,.08)}
 .posMain{flex:1 1 auto;min-width:0}
 .posName{font-size:.9375rem;font-weight:650;line-height:1.3;color:var(--t);overflow-wrap:anywhere}
+.posUnitPrice{font-variant-numeric:tabular-nums;white-space:nowrap}
 .posMeta{font-size:.8125rem;font-weight:550;color:var(--tm);margin-top:.1875rem;display:flex;flex-wrap:wrap;gap:.25rem .5rem;align-items:center}
 .posTag{font-size:.6875rem;font-weight:750;padding:.125rem .375rem;border-radius:.375rem;background:rgba(120,120,128,.12);color:var(--ts)}
 .posTag.stock{background:rgba(52,199,89,.14);color:var(--green)}
@@ -15520,14 +15521,16 @@ function renderPosition(projectId, pos){
     <div class="posRow posRow2" data-position-id="${pid}">
       <button type="button" class="posMain" onclick="tapPosition('${prj}','${pid}')">
         <span class="posName">${escapeHtml(positionShortName(pos))}</span>
-        ${tags.length || note ? `<span class="posMeta">${tags.join("")}${note}</span>` : ""}
+        ${(() => { /* ціна за одиницю — під назвою і лише коли кількість не 1 (інакше вона = сумі) */
+          const up = priceSet && Math.abs((Number(qty) || 0) - 1) > 1e-9 ? `<span class="posUnitPrice">${money(netPrice)}/${escapeHtml(unit)}</span>` : "";
+          return up || tags.length || note ? `<span class="posMeta">${up}${tags.join("")}${note}</span>` : ""; })()}
       </button>
       <div class="posQty">
         <button type="button" onclick="posQtyStep('${prj}','${pid}',-1)" aria-label="Менше">−</button>
         <input inputmode="decimal" enterkeyhint="done" value="${formatQty(qty)}" onfocus="this.select()" onkeydown="if(event.key==='Enter'){this.blur()}" onchange="posQtySet('${prj}','${pid}',this.value)" aria-label="Кількість, ${escapeHtml(unit)}">
         <button type="button" onclick="posQtyStep('${prj}','${pid}',1)" aria-label="Більше">＋</button>
       </div>
-      ${clientView ? `<span class="posSumCol ${priceSet ? "" : "notSetTxt"}">${priceSet ? `${money(total)}<small>${money(netPrice)}/${escapeHtml(unit)}</small>` : "без ціни"}</span>` : `<button type="button" class="posSumCol ${priceSet ? "" : "notSetTxt"}" onclick="tapPrice('${prj}','${pid}')" aria-label="Змінити ціну">${priceSet ? `${money(total)}<small>${money(netPrice)}/${escapeHtml(unit)}</small>` : "без ціни"}</button>`}
+      ${clientView ? `<span class="posSumCol ${priceSet ? "" : "notSetTxt"}">${priceSet ? money(total) : "без ціни"}</span>` : `<button type="button" class="posSumCol ${priceSet ? "" : "notSetTxt"}" onclick="tapPrice('${prj}','${pid}')" aria-label="Змінити ціну">${priceSet ? money(total) : "без ціни"}</button>`}
     </div>
   `;
 }
