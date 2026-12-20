@@ -2,6 +2,7 @@
 
 - `index.html` — список інструментів
 - `floor.html` — калькулятор водяної теплої підлоги
+- `estimate.html` — швидкий кошторис (PDF без реєстрації; «Надіслати посиланням з Паспортом» передає кошторис в et.app через localStorage `sa_tools_estimate_handoff`, et.app створює з нього об'єкт — `importEstimateFromTools`)
 - `hydro.html` — гідравлічні випробування (перенесено з et.app)
 - `shared/` — спільні модулі:
   - `store.js` — локальне збереження (IndexedDB, схема v1)
