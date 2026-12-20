@@ -26449,7 +26449,8 @@ function passRender(){
     <div class="arrHint">Обладнання: <b>${d.equipment.length}</b> поз. · Фото: <b>${d.photos.length}</b> · Акт: <b>${d.act ? "є" : "немає"}</b></div>
     ${imgs.length ? `<div class="arrHint">Натисніть фото, щоб змінити: До → Після → Сховано</div>
       <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:.375rem">${imgs.map(f => { const m = passPhotoMark(p, f); return `<button type="button" onclick="passTogglePhoto('${escapeHtml(f.id)}')" style="position:relative;aspect-ratio:1;border-radius:.625rem;overflow:hidden;background:var(--card);opacity:${m === "hide" ? ".35" : "1"}"><img src="${escapeHtml(cloudConfig().server)}/f/${escapeHtml(f.id)}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover"><span style="position:absolute;left:.25rem;bottom:.25rem;background:rgba(0,0,0,.6);color:#fff;font-size:.6875rem;font-weight:800;border-radius:.375rem;padding:.0625rem .3rem">${lab[m]}</span></button>`; }).join("")}</div>`
-      : `<div class="arrHint">Фото додаються у вкладці файлів об’єкта.</div>`}
+      : `<div class="arrHint">Фото ще немає. Додайте фото «до» і «після» — вони з’являться в Паспорті.</div>`}
+    <button type="button" class="amItem" onclick="passAddPhotos()" style="justify-content:center"><span class="amIcon">${ic("camera")}</span><span class="amText"><b>Додати фото</b><small id="passUpInfo">з телефону, можна кілька</small></span></button>
     <button type="button" class="onbPrimary" onclick="passPublish()">${pub ? "Оновити Паспорт" : "Опублікувати Паспорт об’єкта"}</button>
     ${pub ? `<div class="amItem" style="flex-direction:column;align-items:stretch;gap:.375rem">
         <b style="font-size:.875rem">Посилання для NFC-мітки / QR</b>
@@ -26467,6 +26468,33 @@ function passRender(){
       </div>` : ""}` : ""}
   </div>`;
   requestAnimationFrame(() => el.classList.add("open"));
+}
+/* Фото прямо з вікна Паспорта (працює й для завершеного об'єкта): ті самі хмарні файли /f, що й «Проєкт і фото». */
+function passAddPhotos(){
+  const p = passProject(); if(!p) return;
+  if(!cloudSession()){ toast("Увійдіть в акаунт — фото зберігаються в хмарі"); return; }
+  const i = document.createElement("input");
+  i.type = "file"; i.accept = "image/*"; i.multiple = true;
+  i.onchange = async () => {
+    const list = Array.from(i.files || []).filter(f => /^image\//.test(f.type)).slice(0, 20);
+    let done = 0;
+    for(const f0 of list){
+      const info = document.getElementById("passUpInfo"); if(info) info.textContent = `Завантажую ${done + 1} з ${list.length}…`;
+      try{
+        const f = await filesShrink(f0);
+        const fd = new FormData(); fd.append("file", f, f.name);
+        const r = await fetch(`${cloudConfig().server}/f`, { method:"POST", headers: cloudAuthHeaders(), body: fd });
+        const d = await r.json().catch(() => ({}));
+        if(!r.ok) throw new Error(d.error || "server");
+        if(!Array.isArray(p.files)) p.files = [];
+        p.files.push({ id:d.id, name:d.name, type:d.type, size:d.size, at:d.at });
+        done++;
+      }catch(e){ toast("Не вдалося завантажити: " + (e.message || "")); }
+    }
+    if(done){ touchProject(p); toast(`Додано фото: ${done}. Натисніть «Оновити Паспорт»`); }
+    passRender();
+  };
+  i.click();
 }
 function passTogglePhoto(id){
   const p = passProject(); if(!p) return;
