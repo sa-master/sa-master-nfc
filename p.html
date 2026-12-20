@@ -111,6 +111,10 @@ async function load(){
       <div class="muted">${esc(s.role)}${s.name ? ` · ${esc(s.name)}` : ""} · ${fdate(s.at)}</div>
       ${s.note ? `<p style="margin:.5rem 0">${esc(s.note)}</p>` : ""}
       ${(s.photos || []).length ? gallery(s.photos.map(id => ({ id, c:"" }))) : ""}
+      ${s.estimate ? `<div class="row" style="margin-top:.5rem"><span><b>Кошторис${s.estimate.total ? `: ${Math.round(s.estimate.total).toLocaleString("uk-UA")} грн` : ""}</b></span>
+        ${s.estimate.file ? `<a href="${photo(s.estimate.file)}" target="_blank" rel="noopener">Відкрити</a>` : ""}</div>
+        ${s.estimate.approvedAt ? `<div style="color:#16a34a;font-weight:800">✓ Погоджено ${fdate(s.estimate.approvedAt)}</div>`
+          : `<button type="button" class="btn p" style="margin-top:.5rem" onclick="approveStage('${esc(s.sid)}', this)">Погоджую кошторис</button>`}` : ""}
     </div>`).join("")}
 
     ${res.owner ? `<div class="card"><h2>Запросити іншого майстра на цей об’єкт</h2>
@@ -128,6 +132,16 @@ function pickRole(btn){
   document.querySelectorAll(".chips .chip").forEach(b => b.classList.toggle("on", b === btn));
   const ib = document.getElementById("invBtn"); if(ib) ib.textContent = `Запросити: ${role}`;
   const out = document.getElementById("invOut"); if(out) out.innerHTML = "";
+}
+async function approveStage(sid, btn){
+  if(!confirm("Погодити кошторис цього майстра?")) return;
+  btn.disabled = true;
+  try{
+    const r = await fetch(`${API}/pass/${ID}/stage-approve`, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ k: KEY, sid }) });
+    const b = await r.json();
+    if(!r.ok) throw new Error(b.error || "");
+    load();
+  }catch(e){ btn.disabled = false; alert(e.message || "Не вдалося погодити — спробуйте ще раз"); }
 }
 async function invite(){
   const out = document.getElementById("invOut");

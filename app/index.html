@@ -26579,7 +26579,7 @@ const PASS_INVITE = (() => {
     return sessionStorage.getItem("sa_pass_invite") || "";
   }catch(e){ return ""; }
 })();
-let passStagePhotos = [];
+let passStagePhotos = [], passStageEstFile = null;
 async function passInviteOpen(){
   const inv = (() => { try{ return sessionStorage.getItem("sa_pass_invite") || ""; }catch(e){ return ""; } })();
   if(!inv || !cloudSession()) return;
@@ -26587,7 +26587,7 @@ async function passInviteOpen(){
   let info = {};
   try{ const r = await fetch(`${cloudConfig().server}/pass/${pid}/invite/${token}`, { cache:"no-store" }); info = await r.json(); if(!r.ok) throw new Error(info.error); }
   catch(e){ toast(e.message || "Запрошення не знайдено"); try{ sessionStorage.removeItem("sa_pass_invite"); }catch(_){} return; }
-  passStagePhotos = [];
+  passStagePhotos = []; passStageEstFile = null;
   let el = document.getElementById("passStageSheet");
   if(!el){ el = document.createElement("div"); el.id = "passStageSheet"; el.className = "addMenu"; document.body.appendChild(el); }
   el.innerHTML = `<div class="amSheet" role="dialog" aria-label="Ваш етап у Паспорті" style="max-height:88vh;overflow:auto">
@@ -26596,6 +26596,10 @@ async function passInviteOpen(){
     <label class="formLabel">Що зроблено</label><input class="formInput" id="passStTitle" placeholder="Напр. Укладання плитки у ванній" value="${escapeHtml(info.role || "")}">
     <label class="formLabel">Деталі (матеріали, гарантія)</label><textarea class="formInput" id="passStNote" rows="3"></textarea>
     <label class="formLabel">Фото робіт</label><input type="file" id="passStFiles" accept="image/*" multiple class="formInput" onchange="passStageUpload(this.files)">
+    <label class="formLabel">Ваш кошторис для клієнта (необов’язково)</label>
+    <input class="formInput" id="passStTotal" inputmode="numeric" placeholder="Сума, грн">
+    <input type="file" id="passStEst" accept="application/pdf,image/*" class="formInput" onchange="passStageEstUpload(this.files)">
+    <div class="arrHint" id="passStEstInfo">Можна просто суму, або прикріпити свій кошторис файлом (PDF чи фото) — клієнт погодить його в Паспорті.</div>
     <div id="passStInfo" class="arrHint"></div>
     <button type="button" class="onbPrimary" onclick="passStageSave('${escapeHtml(pid)}','${escapeHtml(token)}')">Додати в Паспорт</button>
   </div>`;
@@ -26617,12 +26621,28 @@ async function passStageUpload(list){
   }
   if(info) info.textContent = passStagePhotos.length ? `Фото: ${passStagePhotos.length}` : "";
 }
+async function passStageEstUpload(list){
+  const f0 = (list || [])[0]; const info = document.getElementById("passStEstInfo");
+  if(!f0) return;
+  if(!/^(image\/|application\/pdf$)/.test(f0.type)){ toast("Лише PDF або фото"); return; }
+  if(info) info.textContent = "Завантажую кошторис…";
+  try{
+    const f = /^image\//.test(f0.type) ? await filesShrink(f0) : f0;
+    const fd = new FormData(); fd.append("file", f, f.name);
+    const r = await fetch(`${cloudConfig().server}/f`, { method:"POST", headers: cloudAuthHeaders(), body: fd });
+    const d = await r.json().catch(() => ({}));
+    if(!r.ok || !d.id) throw new Error(d.error || "");
+    passStageEstFile = d.id;
+    if(info) info.textContent = "Кошторис прикріплено ✓";
+  }catch(e){ if(info) info.textContent = "Не вдалося завантажити файл"; }
+}
 async function passStageSave(pid, token){
   const title = document.getElementById("passStTitle")?.value.trim() || "";
   const note = document.getElementById("passStNote")?.value.trim() || "";
   try{
     const r = await fetch(`${cloudConfig().server}/pass/${pid}/stage`, { method:"POST", cache:"no-store",
-      headers:{ "Content-Type":"application/json", ...cloudAuthHeaders() }, body: JSON.stringify({ token, title, note, photos: passStagePhotos }) });
+      headers:{ "Content-Type":"application/json", ...cloudAuthHeaders() }, body: JSON.stringify({ token, title, note, photos: passStagePhotos,
+        estimate: { total: Number(String(document.getElementById("passStTotal")?.value || "").replace(/[^\d.,]/g, "").replace(",", ".")) || 0, file: passStageEstFile } }) });
     const b = await r.json().catch(() => ({}));
     if(!r.ok){ toast(b.error || "Не вдалося зберегти"); return; }
     try{ sessionStorage.removeItem("sa_pass_invite"); }catch(e){}
