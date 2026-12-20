@@ -162,7 +162,8 @@ function planRows(res){
     let state = "", text = "";
     if(mine.includes(r)) state = "ok", text = `Ваш майстер${m.name ? `: ${m.name}` : ""}`;
     else if(chosen) state = "ok", text = `Обрано: ${chosen.name || "майстер"}`;
-    else if(people.length) state = "ok", text = people.length > 1 ? `Майстрів: ${people.length} — порівняйте кошториси вище` : `Працює: ${people[0].name || "майстер"}`;
+    else if(people.some(s => s.estimate)) state = "wait", text = people.length > 1 ? `Кошторисів: ${people.length} — порівняйте вище й погодьте один` : `Кошторис від ${people[0].name || "майстра"} чекає вашого погодження`;
+    else if(people.length) state = "ok", text = `Працює: ${people[0].name || "майстер"}`;
     if(waiting) text += `${text ? " · " : ""}⏳ запрошення надіслано${waiting > 1 ? ` (${waiting})` : ""}, чекаємо майстра`, state = state || "wait";
     return { r, state, text };
   });
