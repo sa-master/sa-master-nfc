@@ -6335,6 +6335,7 @@ function renderAuthScreen(){
       <div class="etLogoWord"><svg class="etLogoChain" viewBox="0 0 120 50" aria-hidden="true"><path pathLength="1" d="M10 38 L44 30 L92 18" stroke="#1F6BF2" stroke-width="4.5" stroke-linecap="round" fill="none"/><circle cx="10" cy="38" r="8" fill="#1F6BF2"/><circle cx="44" cy="30" r="8" fill="#1F6BF2"/><circle cx="100" cy="16" r="15" fill="#5BC2F5"/></svg><span class="etLogoEt">et</span><span class="etLogoApp">.app</span></div>
       <div class="etLogoSub">Кошторис · Облік · Аудит</div>
     </div>
+    ${!link && typeof passInviteBanner === "function" ? passInviteBanner() : ""}
     <div>
       <h1 class="onbTitle">${link ? "Ще один спосіб входу" : "Вхід"}</h1>
       <p class="onbText" style="margin-top:.5rem">${link ? "Прив’яжіть, щоб заходити в той самий акаунт і так, і так." : "Один акаунт — ті самі об’єкти на телефоні й комп’ютері. Без паролів."}</p>
@@ -6478,7 +6479,7 @@ async function authComplete(result){
   cloudStarting = true;
   await cloudCheckRemote(true);
   render();
-  if(shouldShowOnboarding()) setTimeout(openOnboarding, 250);
+  if(shouldShowOnboarding() && !passInvitePending()) setTimeout(openOnboarding, 250);   /* запрошений майстер: спершу його етап, анкета — після */
 }
 
 /* ==== Доступ: тестовий період ==== */
@@ -9616,7 +9617,7 @@ function renderHomeNew(){
   document.body.classList.add("withHomeNav");
   if(homeView === "fin"){ main.innerHTML = renderFinanceHtml(); mountHomeNav("fin"); return; }
   if(!projects.length){
-    main.innerHTML = renderAccessBanner() + renderEmptyState();
+    main.innerHTML = renderAccessBanner() + passJoinedHtml() + renderEmptyState();
     mountHomeNav("home");
     return;
   }
@@ -9625,7 +9626,7 @@ function renderHomeNew(){
   const cnt = { all: groupsCount(act), debt: groupsCount(act.filter(projectOverdue)), wait: groupsCount(act.filter(projectWaiting)), archive: groupsCount(projects.filter(p => (p.status || "active") === "archived")),
     ph0: groupsCount(live.filter(p => projectPhase(p) === 0)), ph1: groupsCount(live.filter(p => projectPhase(p) === 1)), ph2: groupsCount(live.filter(p => projectPhase(p) >= 2)) };
   const chip = (k, label) => (k === "all" || cnt[k]) ? `<button type="button" class="hChip ${homeFilter === k ? "on" : ""}" onclick="setHomeFilter('${k}')">${label}<small>${cnt[k]}</small></button>` : "";
-  main.innerHTML = renderAccessBanner() + renderSupplierUpdates() + `
+  main.innerHTML = renderAccessBanner() + renderSupplierUpdates() + passJoinedHtml() + `
     <div class="hTitleRow"><h1 class="hTitle">Мої об’єкти</h1><button type="button" class="etLogo etLogoHome etLogoBtn" onclick="openGuide()" aria-label="et.app — як це працює"><span class="etLogoWord"><svg class="etLogoChain" viewBox="0 0 120 50" aria-hidden="true"><path d="M10 38 L44 30 L92 18" stroke="#1F6BF2" stroke-width="4.5" stroke-linecap="round" fill="none"/><circle cx="10" cy="38" r="8" fill="#1F6BF2"/><circle cx="44" cy="30" r="8" fill="#1F6BF2"/><circle cx="100" cy="16" r="15" fill="#5BC2F5"/></svg><span class="etLogoEt">et</span><span class="etLogoApp">.app</span></span></button><button type="button" class="hBell" onclick="openPush()" aria-label="${pushInbox && pushInbox.unread ? `Сповіщення, нових: ${pushInbox.unread}` : "Сповіщення"}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>${pushInbox && pushInbox.unread ? `<span class="hBellN">${pushInbox.unread > 99 ? "99+" : pushInbox.unread}</span>` : ""}</button></div>
     <div id="hCloud">${cloudHomeHtml()}</div>
     ${act.length > 3 || homeSearch ? `<input class="hSearch" type="search" placeholder="Адреса, клієнт або теги: тепла 2 санвуз" value="${escapeHtml(homeSearch)}" oninput="onHomeSearch(this.value)">` : ""}
@@ -26580,7 +26581,9 @@ async function passWriteNfc(){
   }catch(e){ toast("Не вдалося записати: " + (e.message || "NFC недоступний")); }
 }
 
-/* --- Суміжник за запрошенням (#pass=<id>.<token>) --- */
+/* --- Суміжник за запрошенням (#pass=<id>.<token>) ---
+   1) Екран входу пояснює, куди запросили. 2) Після входу — одразу форма етапу (анкета нового користувача — після).
+   3) Об'єкт запам'ятовується в «Запрошені об'єкти» (новий ключ sa_pass_joined) — повернутись, додати фото, змінити кошторис. */
 const PASS_INVITE = (() => {
   try{
     const m = location.hash.match(/[#&]pass=([A-Za-z0-9]{6,20})\.([a-f0-9]{8,64})/);
@@ -26588,33 +26591,81 @@ const PASS_INVITE = (() => {
     return sessionStorage.getItem("sa_pass_invite") || "";
   }catch(e){ return ""; }
 })();
-let passStagePhotos = [], passStageEstFile = null;
+const PASS_JOINED_KEY = "sa_pass_joined";
+let passStagePhotos = [], passStageEstFile = null, passInviteInfo = null;
+function passInvitePending(){ try{ return Boolean(sessionStorage.getItem("sa_pass_invite")); }catch(e){ return false; } }
+function passJoined(){ try{ const a = JSON.parse(localStorage.getItem(PASS_JOINED_KEY) || "[]"); return Array.isArray(a) ? a : []; }catch(e){ return []; } }
+function passJoinedSave(item){
+  const list = passJoined().filter(x => !(x.pid === item.pid && x.token === item.token));
+  list.unshift(item);
+  try{ localStorage.setItem(PASS_JOINED_KEY, JSON.stringify(list.slice(0, 30))); }catch(e){}
+}
+async function passInviteFetch(pid, token){
+  const r = await fetch(`${cloudConfig().server}/pass/${pid}/invite/${token}`, { cache:"no-store", headers: cloudAuthHeaders() });
+  const b = await r.json().catch(() => ({}));
+  if(!r.ok) throw new Error(b.error || "Запрошення не знайдено");
+  return b;
+}
+/* Банер на екрані входу: «Вас запросили…» */
+function passInviteBanner(){
+  if(!passInvitePending()) return "";
+  const i = passInviteInfo;
+  return `<div class="onbCard" style="border:2px solid var(--blue,#1F6BF2)">
+    <b style="font-size:1.0625rem">Вас запросили на об’єкт${i && i.title ? ` «${escapeHtml(i.title)}»` : ""}</b>
+    <p class="onbText" style="margin:.25rem 0 0">${i && i.role ? `Ваш напрям: <b>${escapeHtml(i.role)}</b>. ` : ""}Увійдіть (це безкоштовно), щоб додати свій кошторис, фото й етап робіт у Паспорт об’єкта для клієнта.</p>
+  </div>`;
+}
+if(PASS_INVITE){ const [pid, token] = PASS_INVITE.split("."); passInviteFetch(pid, token).then(i => { passInviteInfo = i; if(document.getElementById("authScreen")?.classList.contains("open")) renderAuthScreen(); }).catch(() => {}); }
+/* Картка на головній: об'єкти, куди мене запросили */
+function passJoinedHtml(){
+  const list = passJoined();
+  if(!list.length) return "";
+  return `<div style="font-weight:800;font-size:1rem;margin:.75rem .25rem .5rem">Запрошені об’єкти <span style="color:var(--tm);font-weight:600;font-size:.8125rem">— куди вас запросили клієнти</span></div>
+    ${list.map((x, i) => `<button type="button" class="amItem" style="margin-bottom:.5rem" onclick="passJoinedOpen(${i})"><span class="amIcon">${ic("objects")}</span>
+      <span class="amText"><b>${escapeHtml(x.title || "Об’єкт")}</b><small>${escapeHtml([x.role, x.address].filter(Boolean).join(" · "))} · змінити етап, фото, кошторис</small></span></button>`).join("")}`;
+}
+function passJoinedOpen(i){
+  const x = passJoined()[i];
+  if(!x) return;
+  try{ sessionStorage.setItem("sa_pass_invite", `${x.pid}.${x.token}`); }catch(e){}
+  passInviteOpen();
+}
 async function passInviteOpen(){
   const inv = (() => { try{ return sessionStorage.getItem("sa_pass_invite") || ""; }catch(e){ return ""; } })();
   if(!inv || !cloudSession()) return;
   const [pid, token] = inv.split(".");
   let info = {};
-  try{ const r = await fetch(`${cloudConfig().server}/pass/${pid}/invite/${token}`, { cache:"no-store" }); info = await r.json(); if(!r.ok) throw new Error(info.error); }
+  try{ info = await passInviteFetch(pid, token); }
   catch(e){ toast(e.message || "Запрошення не знайдено"); try{ sessionStorage.removeItem("sa_pass_invite"); }catch(_){} return; }
-  passStagePhotos = []; passStageEstFile = null;
+  const st = info.stage || null, est = (st && st.estimate) || {};
+  passStagePhotos = st ? (st.photos || []).slice() : []; passStageEstFile = est.file || null;
   let el = document.getElementById("passStageSheet");
   if(!el){ el = document.createElement("div"); el.id = "passStageSheet"; el.className = "addMenu"; document.body.appendChild(el); }
+  const fileBtn = (id, accept, multi, text, on) => `<label class="amItem" style="justify-content:center;cursor:pointer;margin-top:.375rem"><span class="amText" style="text-align:center"><b>${text}</b></span>
+      <input type="file" id="${id}" accept="${accept}" ${multi ? "multiple" : ""} style="display:none" onchange="${on}(this.files)"></label>`;
   el.innerHTML = `<div class="amSheet" role="dialog" aria-label="Ваш етап у Паспорті" style="max-height:88vh;overflow:auto">
-    <div class="amHead"><b>Ваш етап у Паспорті</b><button type="button" class="amClose" onclick="passInviteClose()" aria-label="Закрити">✕</button></div>
-    <div class="arrHint">Об’єкт: <b>${escapeHtml(info.title || "—")}</b>${info.address ? ` · ${escapeHtml(info.address)}` : ""}<br>Вас запросили як: <b>${escapeHtml(info.role || "")}</b></div>
-    <label class="formLabel">Що зроблено</label><input class="formInput" id="passStTitle" placeholder="Напр. Укладання плитки у ванній" value="${escapeHtml(info.role || "")}">
-    <label class="formLabel">Деталі (матеріали, гарантія)</label><textarea class="formInput" id="passStNote" rows="3"></textarea>
-    <label class="formLabel">Фото робіт</label><input type="file" id="passStFiles" accept="image/*" multiple class="formInput" onchange="passStageUpload(this.files)">
-    <label class="formLabel">Ваш кошторис для клієнта (необов’язково)</label>
-    <input class="formInput" id="passStTotal" inputmode="numeric" placeholder="Сума, грн">
-    <input type="file" id="passStEst" accept="application/pdf,image/*" class="formInput" onchange="passStageEstUpload(this.files)">
-    <div class="arrHint" id="passStEstInfo">Можна просто суму, або прикріпити свій кошторис файлом (PDF чи фото) — клієнт погодить його в Паспорті.</div>
-    <div id="passStInfo" class="arrHint"></div>
-    <button type="button" class="onbPrimary" onclick="passStageSave('${escapeHtml(pid)}','${escapeHtml(token)}')">Додати в Паспорт</button>
+    <div class="amHead"><b>${st ? "Ваш етап у Паспорті" : "Додайте свій етап"}</b><button type="button" class="amClose" onclick="passInviteClose()" aria-label="Закрити">✕</button></div>
+    <div class="arrHint">Об’єкт: <b>${escapeHtml(info.title || "—")}</b>${info.address ? ` · ${escapeHtml(info.address)}` : ""}<br>Ваш напрям: <b>${escapeHtml(info.role || "")}</b>. Клієнт побачить це у своєму Паспорті об’єкта.</div>
+    <label class="formLabel">1. Кошторис для клієнта</label>
+    <input class="formInput" id="passStTotal" inputmode="numeric" placeholder="Сума, грн" value="${est.total ? escapeHtml(String(est.total)) : ""}">
+    ${fileBtn("passStEst", "application/pdf,image/*", false, est.file ? "📎 Замінити файл кошторису" : "📎 Прикріпити файл кошторису (PDF чи фото)", "passStageEstUpload")}
+    <div class="arrHint" id="passStEstInfo">${est.file ? "Кошторис прикріплено ✓" : "Можна лише суму, а можна свій кошторис файлом. Клієнт погодить його в Паспорті."}</div>
+    <label class="formLabel">2. Назва етапу</label>
+    <input class="formInput" id="passStTitle" placeholder="Напр. ${escapeHtml(info.role || "Роботи")} у квартирі" value="${escapeHtml((st && st.title) || "")}">
+    <label class="formLabel">Деталі (матеріали, терміни, гарантія)</label><textarea class="formInput" id="passStNote" rows="3">${escapeHtml((st && st.note) || "")}</textarea>
+    <label class="formLabel">3. Фото робіт (можна додати пізніше)</label>
+    ${fileBtn("passStFiles", "image/*", true, "📷 Додати фото", "passStageUpload")}
+    <div id="passStInfo" class="arrHint">${passStagePhotos.length ? `Фото: ${passStagePhotos.length}` : ""}</div>
+    <button type="button" class="onbPrimary" onclick="passStageSave('${escapeHtml(pid)}','${escapeHtml(token)}')">${st ? "Зберегти зміни" : "Додати в Паспорт"}</button>
   </div>`;
+  el.dataset.title = info.title || ""; el.dataset.address = info.address || ""; el.dataset.role = info.role || "";
   requestAnimationFrame(() => el.classList.add("open"));
 }
-function passInviteClose(){ document.getElementById("passStageSheet")?.classList.remove("open"); }
+function passInviteClose(){
+  document.getElementById("passStageSheet")?.classList.remove("open");
+  try{ sessionStorage.removeItem("sa_pass_invite"); }catch(e){}
+  if(shouldShowOnboarding()) setTimeout(openOnboarding, 300);   /* анкету нового користувача — після етапу */
+}
 async function passStageUpload(list){
   const info = document.getElementById("passStInfo");
   for(const f0 of Array.from(list || []).slice(0, 12 - passStagePhotos.length)){
@@ -26646,6 +26697,7 @@ async function passStageEstUpload(list){
   }catch(e){ if(info) info.textContent = "Не вдалося завантажити файл"; }
 }
 async function passStageSave(pid, token){
+  const el = document.getElementById("passStageSheet");
   const title = document.getElementById("passStTitle")?.value.trim() || "";
   const note = document.getElementById("passStNote")?.value.trim() || "";
   try{
@@ -26654,10 +26706,13 @@ async function passStageSave(pid, token){
         estimate: { total: Number(String(document.getElementById("passStTotal")?.value || "").replace(/[^\d.,]/g, "").replace(",", ".")) || 0, file: passStageEstFile } }) });
     const b = await r.json().catch(() => ({}));
     if(!r.ok){ toast(b.error || "Не вдалося зберегти"); return; }
-    try{ sessionStorage.removeItem("sa_pass_invite"); }catch(e){}
-    passInviteClose();
-    toast("Ваш етап додано в Паспорт ✓");
-    if(b.url) setTimeout(() => window.open(b.url, "_blank"), 600);
+    passJoinedSave({ pid, token, title: (el && el.dataset.title) || "", address: (el && el.dataset.address) || "", role: (el && el.dataset.role) || "", at: new Date().toISOString() });
+    /* Замість автоматичного відкриття вкладки (iPhone його блокує) — екран «Готово» з кнопкою */
+    if(el) el.querySelector(".amSheet").innerHTML = `<div class="amHead"><b>Готово ✓</b><button type="button" class="amClose" onclick="passInviteClose()" aria-label="Закрити">✕</button></div>
+      <div class="arrHint" style="font-size:.9375rem">Ваш етап уже в Паспорті клієнта. Повернутись до нього (додати фото, змінити кошторис) можна будь-коли: головний екран → «Запрошені об’єкти».</div>
+      ${b.url ? `<a class="onbPrimary" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="${escapeHtml(b.url)}" target="_blank" rel="noopener">Подивитись, як бачить клієнт</a>` : ""}
+      <button type="button" class="onbLink" onclick="passInviteClose()">Закрити</button>`;
+    try{ render(); }catch(e){}
   }catch(e){ toast("Немає зв’язку — перевірте інтернет"); }
 }
 setTimeout(() => { if(PASS_INVITE) passInviteOpen(); }, 2200);
@@ -26876,7 +26931,7 @@ importRequestFromTelegramLink();
 setTimeout(() => {
   if(ET_TEST_BUILD && !projects.length) openTestWelcome();
   else if(authNeeded()){ if(TG_WEBAPP_INIT) authTelegramWebApp(); else openAuthScreen(); } /* Етап 1: Mini App → вхід без кнопок */
-  else if(shouldShowOnboarding()) openOnboarding();
+  else if(shouldShowOnboarding() && !passInvitePending()) openOnboarding();
 }, 300);
 
 </script>
