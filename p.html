@@ -143,7 +143,7 @@ async function load(){
     </div>`).join("")}
 
     ${res.owner ? `<div class="card" id="plan"><h2>План ремонту</h2>
-      <p class="muted" style="margin:0 0 .5rem">Етапи по черзі. Запросіть свого майстра або попросіть нас підібрати перевіреного. Можна кількох — і порівняти кошториси.</p>
+      <p class="muted" style="margin:0 0 .5rem">Етапи по черзі. Запросіть свого майстра або попросіть нас підібрати перевіреного. Можна кількох — і порівняти кошториси. Або один виконроб зі своєю бригадою на весь ремонт.</p>
       ${planHtml(res)}
     </div>` : ""}
     <p class="muted" style="text-align:center">Складено в et.app · sa-master.pro</p>`;
@@ -167,16 +167,20 @@ function planRows(res){
     if(waiting) text += `${text ? " · " : ""}⏳ запрошення надіслано${waiting > 1 ? ` (${waiting})` : ""}, чекаємо майстра`, state = state || "wait";
     return { r, state, text };
   });
-  const next = PLAN.findIndex(x => !x.state && x.r !== "Інше" && x.r !== "Виконроб");  /* виконроб — за бажанням, не «наступний крок» */
-  if(openStep < 0) openStep = next;
+  /* Виконроб працює зі своєю бригадою: якщо він є — «наступний крок» не підказуємо, бригада робить решту */
+  const foreman = PLAN[0].state === "ok";
+  const next = foreman ? -1 : PLAN.findIndex(x => !x.state && x.r !== "Інше" && x.r !== "Виконроб");
+  if(openStep < 0) openStep = next < 0 ? 0 : next;
   /* Компактно: смужка етапів (тап — обрати етап) + один блок дій для обраного етапу */
   const x = PLAN[openStep] || PLAN[0];
   return `<div class="chips">${PLAN.map((p, i) => `<button type="button" class="chip pc ${p.state}${i === openStep ? " sel" : ""}" onclick="openStepAt(${i})">${p.state === "ok" ? "✓ " : p.state === "wait" ? "⏳ " : ""}${esc(p.r)}</button>`).join("")}</div>
     <div class="nextbox">
       <div class="t">${openStep === next ? "Наступний крок: " : ""}${esc(x.r === "Інше" ? "Інший майстер" : x.r)}</div>
       ${x.text ? `<div class="st">${esc(x.text)}</div>` : ""}
+      ${x.r === "Виконроб" ? `<div class="st" style="margin-top:.375rem">Виконроб веде весь ремонт <b>зі своєю бригадою</b>: сам організовує штукатурів, електриків, плиточників тощо. Якщо берете виконроба — окремих майстрів запрошувати не потрібно.</div>`
+        : foreman && !x.state ? `<div class="st" style="margin-top:.375rem">Ці роботи зазвичай робить бригада вашого виконроба. Запрошуйте окремо, лише якщо хочете свого майстра.</div>` : ""}
       <div class="acts">
-        <button type="button" class="btn p" onclick="invite(${openStep})">👤 ${x.state ? "Запросити ще майстра" : "Запросити свого майстра"}</button>
+        <button type="button" class="btn p" onclick="invite(${openStep})">👤 ${x.r === "Виконроб" ? (x.state ? "Запросити ще виконроба" : "Запросити свого виконроба") : x.state ? "Запросити ще майстра" : "Запросити свого майстра"}</button>
         <a class="btn s" href="${findLink(openStep)}" target="_blank" rel="noopener">🔎 Підібрати через SA-MASTER</a>
         <div id="invOut" class="muted" style="word-break:break-all"></div>
       </div>
