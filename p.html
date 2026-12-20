@@ -55,6 +55,8 @@ h1{font-family:"Russo One",sans-serif;font-weight:400;font-size:1.625rem;line-he
 .nextbox .st{font-size:.875rem;color:var(--tm)}
 .nextbox .acts{display:grid;gap:.5rem;margin-top:.625rem}
 .nextbox .acts .btn{height:2.75rem;font-size:.9375rem}
+[hidden]{display:none!important}
+.inp{width:100%;height:2.75rem;border:1px solid var(--br);border-radius:.75rem;padding:0 .75rem;font:inherit;font-size:1rem;background:var(--bg);color:var(--t)}
 .lnk{border:0;background:none;color:var(--p);font:inherit;font-weight:700;font-size:.875rem;padding:.25rem 0;cursor:pointer}
 .foot{position:fixed;left:0;right:0;bottom:0;padding:.75rem 1rem calc(.75rem + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 35%)}
 .foot .btn{max-width:38rem;margin:0 auto}
@@ -113,9 +115,11 @@ async function load(){
       <a class="btn ${e.approvedAt ? "s" : "p"}" style="height:auto;min-height:3.125rem;padding:.5rem 1rem;text-align:center" href="${esc(e.url)}" target="_blank" rel="noopener">📄 ${e.approvedAt ? "Переглянути" : "Переглянути й погодити"}: ${esc(e.label || "Кошторис")}${e.total ? ` · ${Math.round(Number(e.total)).toLocaleString("uk-UA")} грн` : ""}</a>`).join("")}
     </div>` : ""}
 
-    ${(d.equipment || []).length ? `<div class="card"><h2>Що встановив ваш майстер${(m.roles || []).length ? ` (${esc(m.roles.join(", ").toLowerCase())})` : ""}</h2>
-      <p class="muted" style="margin:-.25rem 0 .5rem">Моделі й кількість — знадобляться для сервісу та гарантії.</p>
-      ${d.equipment.map(x => `<div class="row"><span>${esc(x.name)}${x.brand && !String(x.name).includes(x.brand) ? ` <span class="muted">· ${esc(x.brand)}</span>` : ""}</span><span>${x.qty ? `${esc(x.qty)} ${esc(x.unit)}` : ""}</span></div>`).join("")}
+    ${(d.equipment || []).length || res.owner ? `<div class="card"><h2>Обладнання</h2>
+      <p class="muted" style="margin:-.25rem 0 .5rem">Моделі — знадобляться для сервісу та гарантії.</p>
+      ${(d.equipment || []).length ? `<div class="tag">Встановив ваш майстер${(m.roles || []).length ? ` (${esc(m.roles.join(", ").toLowerCase())})` : ""}</div>
+      ${d.equipment.map(x => `<div class="row"><span>${esc(x.name)}${x.brand && !String(x.name).includes(x.brand) ? ` <span class="muted">· ${esc(x.brand)}</span>` : ""}</span><span>${x.qty ? `${esc(x.qty)} ${esc(x.unit)}` : ""}</span></div>`).join("")}` : ""}
+      ${res.owner ? `<div id="myEq">${myEqHtml(res.myEquipment || [])}</div>` : ""}
     </div>` : ""}
 
     ${before.length || after.length ? `<div class="card"><h2>Фото</h2>
@@ -151,6 +155,39 @@ async function load(){
     <p class="muted" style="text-align:center">Складено в et.app · sa-master.pro</p>`;
 }
 
+/* Обладнання, яке клієнт вписує сам (котел, кондиціонер, бойлер…) */
+let MYEQ = [];
+function myEqHtml(list){
+  MYEQ = list.slice();
+  return `${MYEQ.length ? `<div class="tag" style="margin-top:.75rem">Додали ви</div>` : ""}
+    ${MYEQ.map((x, i) => `<div class="row"><div style="min-width:0">${esc(x.name)}${x.brand ? ` <span class="muted">· ${esc(x.brand)}</span>` : ""}${x.date || x.note ? `<div class="muted" style="font-size:.875rem">${x.date ? `встановлено ${fdate(x.date)}` : ""}${x.date && x.note ? " · " : ""}${esc(x.note)}</div>` : ""}</div>
+      <button type="button" class="lnk" style="color:var(--tm);flex:none" onclick="myEqDel(${i})">Видалити</button></div>`).join("")}
+    <div id="myEqForm" hidden style="gap:.5rem;margin-top:.75rem">
+      <input id="eqName" class="inp" placeholder="Що це (напр. газовий котел)*">
+      <input id="eqBrand" class="inp" placeholder="Марка й модель">
+      <input id="eqDate" class="inp" type="date" aria-label="Дата встановлення">
+      <input id="eqNote" class="inp" placeholder="Примітка (гарантія, хто встановив)">
+      <button type="button" class="btn p" onclick="myEqSave()">Зберегти</button>
+    </div>
+    <button type="button" class="btn s" id="myEqAdd" style="margin-top:.75rem" onclick="myEqOpen()">+ Додати обладнання</button>`;
+}
+function myEqOpen(){ const f = document.getElementById("myEqForm"); f.hidden = false; f.style.display = "grid"; document.getElementById("myEqAdd").hidden = true; document.getElementById("eqName").focus(); }
+async function myEqPut(items){
+  const r = await fetch(`${API}/pass/${ID}/my-equipment`, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ k: KEY, items }) });
+  const b = await r.json();
+  if(!r.ok) throw new Error(b.error || "Не вдалося зберегти");
+  document.getElementById("myEq").innerHTML = myEqHtml(b.items || []);
+}
+async function myEqSave(){
+  const v = id => document.getElementById(id).value.trim();
+  if(!v("eqName")){ document.getElementById("eqName").focus(); return; }
+  try{ await myEqPut(MYEQ.concat({ name: v("eqName"), brand: v("eqBrand"), date: v("eqDate"), note: v("eqNote") })); }
+  catch(e){ alert(e.message); }
+}
+async function myEqDel(i){
+  if(!confirm("Видалити цей пункт?")) return;
+  try{ await myEqPut(MYEQ.filter((_, j) => j !== i)); }catch(e){ alert(e.message); }
+}
 /* «План ремонту»: веде клієнта по етапах у порядку робіт */
 let LAST = null, openStep = -1;
 function planHtml(res){ LAST = res; return `<div id="planRows">${planRows(res)}</div>`; }

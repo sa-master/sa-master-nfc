@@ -7545,7 +7545,9 @@ function getPositionMaterialCategory(position){
 
 /* Сантехприлади: змішувачі, душові системи, трапи, унітази… — у документі для клієнта окремим розділом. */
 function isFixtureName(name){
-  return /змішувач|смесител|душов\S*\s+систем|гігієнічн\S*\s+душ|гигиенич\S*\s+душ|ручн\S*\s+душ|тропічн|верхн\S*\s+душ|(^|[^а-яіїєґa-z])трап([^а-яіїєґa-z]|$)|cleanline|злив[\s-]*(?:\+\s*)?(?:в|пере)лив|унітаз|унитаз|інсталяц|инсталляц|раковин|умивальник|біде|биде|бойлер|водонагрів|водонагрев|піддон|поддон|кнопк\S*\s+змив|smartbox|rapido|grohtherm/i.test(String(name || ""));
+  return /змішувач|смесител|душов\S*\s+систем|гігієнічн\S*\s+душ|гигиенич\S*\s+душ|ручн\S*\s+душ|тропічн|верхн\S*\s+душ|(^|[^а-яіїєґa-z])трап([^а-яіїєґa-z]|$)|cleanline|злив[\s-]*(?:\+\s*)?(?:в|пере)лив|унітаз|унитаз|інсталяц|инсталляц|раковин|умивальник|біде|биде|бойлер|водонагрів|водонагрев|піддон|поддон|кнопк\S*\s+змив|smartbox|rapido|grohtherm/i.test(String(name || ""))
+    /* обладнання інших напрямів — лише коли назва з нього ПОЧИНАЄТЬСЯ (щоб «кронштейн радіатора» чи «димохід для котла» не потрапили) */
+    || /^\s*(?:котел|котли|кондиціонер|кондиционер|спліт[\s-]*систем|сплит[\s-]*систем|рекуператор|припливн\S*\s+установк|приточн\S*\s+установк|вентиляційн\S*\s+установк|насос|осмос|пом.якшувач|умягчител|радіатор|радиатор|рушникосушк|полотенцесушит|теплов\S*\s+насос|акумулюючи\S*\s+бак|буферн\S*\s+(бак|ємн))/i.test(String(name || ""));
 }
 
 /* Усередині розділу: однакові вироби разом (хомути до хомутів), розміри — за зростанням. */
@@ -18203,7 +18205,7 @@ function openSinglePriceEditor(projectId, positionId){
         <div class="posEditorActions">
           <button type="button" class="${isPositionFullyFromStock(pos) ? "on" : ""}" onclick="editorToggleStock('${id}')">${isPositionFullyFromStock(pos) ? "✓ Зі складу" : "▣ Беру зі складу"}</button>
           <button type="button" class="${pos.buyLater ? "on" : ""}" onclick="editorToggleBuyLater('${id}')">${pos.buyLater ? "✓ Докуплю сам" : "🛒 Докуплю сам"}</button>
-          <button type="button" class="${getPositionMaterialCategory(pos) === "fixtures" ? "on" : ""}" style="grid-column:1/-1" onclick="editorToggleFixture('${id}')">${getPositionMaterialCategory(pos) === "fixtures" ? "✓ Сантехприлад — окремо в кошторисі" : "🚿 Це сантехприлад"}</button>
+          <button type="button" class="${getPositionMaterialCategory(pos) === "fixtures" ? "on" : ""}" style="grid-column:1/-1" onclick="editorToggleFixture('${id}')">${getPositionMaterialCategory(pos) === "fixtures" ? "✓ Обладнання — окремо в кошторисі й у Паспорті" : "⭐ Це обладнання / прилад"}</button>
         </div>` : ""}
 
       ${inApproved ? `<div class="formHint" style="margin:.25rem 0 0">Клієнт уже погодив цю позицію.${isMaterial ? " Взяли зі складу — натисніть «Беру зі складу», не видаляйте: клієнт за неї платить." : ""}</div>` : ""}
@@ -26423,7 +26425,7 @@ function passPhotoMark(p, f){
 }
 function passBuild(p){
   const fx = (p.positions || []).filter(x => x.type === "material" && getPositionMaterialCategory(x) === "fixtures");
-  const list = fx.length ? fx : (p.positions || []).filter(x => x.type === "material");
+  const list = fx;   /* лише обладнання; труби, фітинги та дрібниці не показуємо — клієнт може дописати своє обладнання сам */
   let act = null;
   try{ if(p.pressureAct && (p.pressureAct.systems || []).some(actSysDone)) act = actClientData(p); }catch(e){ act = null; }
   return {
@@ -26458,7 +26460,9 @@ function passRender(){
   el.innerHTML = `<div class="amSheet" role="dialog" aria-label="Паспорт об’єкта" style="max-height:88vh;overflow:auto">
     <div class="amHead"><b>Паспорт об’єкта</b><button type="button" class="amClose" onclick="document.getElementById('passSheet').classList.remove('open')" aria-label="Закрити">✕</button></div>
     <div class="arrHint">Сторінка об’єкта для клієнта — з першого дня робіт. Оновлюється сама: кошторис, обладнання, фото, акт, етапи інших майстрів і кнопка «Замовити сервіс». Закупівельні ціни й маржа туди не потрапляють.</div>
-    <div class="arrHint">Обладнання: <b>${d.equipment.length}</b> поз. · Фото: <b>${d.photos.length}</b> · Акт: <b>${d.act ? "є" : "немає"}</b> · Кошторис: <b>${passEstimates(p).length ? "є" : "ще не надсилали"}</b></div>
+    <div class="arrHint">${d.equipment.length ? `<b>У Паспорт піде обладнання:</b> ${d.equipment.slice(0, 8).map(x => escapeHtml(x.name)).join(", ")}${d.equipment.length > 8 ? ` і ще ${d.equipment.length - 8}` : ""}`
+      : `<b>Обладнання не позначено.</b> Відкрийте в кошторисі позицію (котел, змішувач, рекуператор…) і натисніть «⭐ Це обладнання / прилад» — тоді воно з’явиться в Паспорті. Труби й дрібниці не позначайте.`}</div>
+    <div class="arrHint"> Фото: <b>${d.photos.length}</b> · Акт: <b>${d.act ? "є" : "немає"}</b> · Кошторис: <b>${passEstimates(p).length ? "є" : "ще не надсилали"}</b></div>
     ${imgs.length ? `<div class="arrHint">Натисніть фото, щоб змінити: До → Після → Сховано</div>
       <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:.375rem">${imgs.map(f => { const m = passPhotoMark(p, f); return `<button type="button" onclick="passTogglePhoto('${escapeHtml(f.id)}')" style="position:relative;aspect-ratio:1;border-radius:.625rem;overflow:hidden;background:var(--card);opacity:${m === "hide" ? ".35" : "1"}"><img src="${escapeHtml(cloudConfig().server)}/f/${escapeHtml(f.id)}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover"><span style="position:absolute;left:.25rem;bottom:.25rem;background:rgba(0,0,0,.6);color:#fff;font-size:.6875rem;font-weight:800;border-radius:.375rem;padding:.0625rem .3rem">${lab[m]}</span></button>`; }).join("")}</div>`
       : `<div class="arrHint">Фото ще немає. Додайте фото «до» і «після» — вони з’являться в Паспорті.</div>`}
