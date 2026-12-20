@@ -6331,13 +6331,13 @@ function renderAuthScreen(){
     ${showTg ? `<div id="tgLoginBox" class="authTg"></div>${showEmail ? `<div class="authOr"><span>або поштою</span></div>` : ""}` : ""}
     ${showEmail ? emailBlock : ""}
     ${!link && showEmail ? `<div class="onbCard" ${authInvite || authNeedInvite ? "" : 'style="display:none"'} id="authInviteBox">
-        <label>Код запрошення<input id="authInviteInput" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="Напр. TEST-OLEG" value="${escapeHtml(authInvite)}" oninput="authInvite=this.value.trim().toUpperCase()"></label>
-        <span class="onbNote" style="text-align:left">Потрібен лише для першого входу. Код дає майстер, який вас запросив.</span>
+        <label>Промокод (необов’язково)<input id="authInviteInput" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="Напр. PRO-7K2D" value="${escapeHtml(authInvite)}" oninput="authInvite=this.value.trim().toUpperCase()"></label>
+        <span class="onbNote" style="text-align:left">Реєстрація безкоштовна (тариф Master). Промокод відкриває PRO або EXPERT.</span>
       </div>
-      ${authInvite || authNeedInvite ? "" : `<button type="button" class="onbLink" onclick="document.getElementById('authInviteBox').style.display='';this.remove()">У мене є код запрошення</button>`}` : ""}
+      ${authInvite || authNeedInvite ? "" : `<button type="button" class="onbLink" onclick="document.getElementById('authInviteBox').style.display='';this.remove()">У мене є промокод</button>`}` : ""}
     <div id="authError" class="authError hidden"></div>
     <div class="onbSpacer"></div>
-    ${link ? "" : `<span class="onbNote">Калькулятор працює за запрошенням. Якщо ви вже маєте акаунт — просто увійдіть поштою.</span>`}
+    ${link ? "" : `<span class="onbNote">Реєстрація безкоштовна. Якщо ви вже маєте акаунт — просто увійдіть поштою або через Telegram.</span>`}
   </div>`;
 
   if(showTg){
@@ -6393,7 +6393,7 @@ async function authVerifyCode(){
         const ci = document.getElementById("authCodeInput"); if(ci) ci.value = code;
         document.getElementById("authInviteInput")?.focus();
       }
-      authError(body.error === "Потрібен код запрошення" ? "Ви ще не маєте акаунта. Введіть код запрошення від майстра, який вас запросив, і натисніть «Увійти»." : (body.error || "Не вдалося увійти"));
+      authError(body.error === "Потрібен код запрошення" ? "Ви ще не маєте акаунта. Введіть код запрошення від майстра, який вас запросив, і натисніть «Увійти»." : (body.error || "Не вдалося увійти")); /* Етап 1: при вільній реєстрації сервер повертає зрозумілу помилку промокоду */
       return;
     }
     await authComplete(body);
@@ -6422,7 +6422,7 @@ async function authTelegramWebApp(){
     const { status, body } = await authPost("/auth/telegram-webapp", { initData: TG_WEBAPP_INIT, invite: authInvite });
     if(status === 200){ await authComplete(body); return; }
     openAuthScreen();
-    authError(body.needInvite ? "Ви ще не маєте акаунта. Введіть код запрошення або дочекайтеся підтвердження майстра в боті." : (body.error || "Не вдалося увійти через Telegram"));
+    authError(body.error || "Не вдалося увійти через Telegram");
   }catch(e){
     openAuthScreen();
   }
