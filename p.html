@@ -42,7 +42,7 @@ h1{font-family:"Russo One",sans-serif;font-weight:400;font-size:1.625rem;line-he
 </head>
 <body>
 <div class="wrap" id="app"><div class="err">Завантаження…</div></div>
-<div class="foot"><a class="btn p" id="svcBtn" href="https://t.me/sa_master_pro_bot?start=client" target="_blank" rel="noopener">🛠 Замовити сервіс / обслуговування</a></div>
+<div class="foot" id="svcFoot" hidden><a class="btn p" id="svcBtn" href="https://t.me/sa_master_pro_bot?start=client" target="_blank" rel="noopener">🛠 Замовити сервіс / обслуговування</a></div>
 <script>
 const API = /\.pages\.dev$/.test(location.hostname)
   ? "https://sa-master-api-preview.c6hht469s9.workers.dev"
@@ -72,6 +72,10 @@ async function load(){
   const before = (d.photos || []).filter(x => x.w === "before"), after = (d.photos || []).filter(x => x.w !== "before");
   const gallery = list => `<div class="grid">${list.map(x => `<a href="${photo(x.id)}" target="_blank" rel="noopener"><img src="${photo(x.id)}" alt="${esc(x.c)}" loading="lazy"></a>`).join("")}</div>`;
   const act = d.act;
+  /* «Замовити сервіс» потрібен лише після завершення робіт — під час ремонту ховаємо */
+  document.getElementById("svcFoot").hidden = !d.done;
+  /* Якщо клієнт уже погодив кошторис одного майстра в професії — інші кошториси цієї професії «не обрано» */
+  const chosen = new Set((res.stages || []).filter(s => s.estimate && s.estimate.approvedAt).map(s => s.role));
   document.title = `${d.title || "Паспорт об'єкта"} — SA-MASTER`;
   app.innerHTML = `
     <div class="brand"><img src="/logo.png" alt="">Паспорт об’єкта · SA-MASTER</div>
@@ -114,23 +118,29 @@ async function load(){
       ${s.estimate ? `<div class="row" style="margin-top:.5rem"><span><b>Кошторис${s.estimate.total ? `: ${Math.round(s.estimate.total).toLocaleString("uk-UA")} грн` : ""}</b></span>
         ${s.estimate.file ? `<a href="${photo(s.estimate.file)}" target="_blank" rel="noopener">Відкрити</a>` : ""}</div>
         ${s.estimate.approvedAt ? `<div style="color:#16a34a;font-weight:800">✓ Погоджено ${fdate(s.estimate.approvedAt)}</div>`
+          : chosen.has(s.role) ? `<div class="muted" style="font-weight:800">Не обрано — ви погодили іншого майстра</div>`
           : `<button type="button" class="btn p" style="margin-top:.5rem" onclick="approveStage('${esc(s.sid)}', this)">Погоджую кошторис</button>`}` : ""}
     </div>`).join("")}
 
     ${res.owner ? `<div class="card"><h2>Запросити іншого майстра на цей об’єкт</h2>
       <p class="muted" style="margin:0">Оберіть, кого запрошуєте, і надішліть йому посилання. Він додасть свої роботи й фото сюди ж — уся історія ремонту буде в одному місці.</p>
       <div class="chips">${ROLES.map(r => `<button type="button" class="chip ${r === role ? "on" : ""}" onclick="pickRole(this)" data-r="${esc(r)}">${r}</button>`).join("")}</div>
-      <button type="button" class="btn p" id="invBtn" onclick="invite()">Запросити: ${esc(role)}</button>
+      <button type="button" class="btn p" id="invBtn" onclick="invite()">Запросити свого майстра: ${esc(role)}</button>
       <div id="invOut" class="muted" style="margin-top:.5rem;word-break:break-all"></div>
+      <p class="muted" style="margin:.75rem 0 .25rem">Немає свого майстра? Підберемо перевіреного:</p>
+      <a class="btn s" id="findBtn" href="${findLink()}" target="_blank" rel="noopener">🔎 Підібрати майстра через SA-MASTER</a>
     </div>` : ""}
     <p class="muted" style="text-align:center">Складено в et.app · sa-master.pro</p>`;
 }
 
+/* Друга дорога: підбір перевіреного майстра через бот (t.me/…?start=find_<id>_<номер професії>) */
+function findLink(){ return `https://t.me/sa_master_pro_bot?start=find_${ID}_${Math.max(0, ROLES.indexOf(role))}`; }
 /* Вибір професії без перезавантаження сторінки (і без конфлікту з атрибутом role у кнопок) */
 function pickRole(btn){
   role = btn.dataset.r;
   document.querySelectorAll(".chips .chip").forEach(b => b.classList.toggle("on", b === btn));
-  const ib = document.getElementById("invBtn"); if(ib) ib.textContent = `Запросити: ${role}`;
+  const ib = document.getElementById("invBtn"); if(ib) ib.textContent = `Запросити свого майстра: ${role}`;
+  const fb = document.getElementById("findBtn"); if(fb) fb.href = findLink();
   const out = document.getElementById("invOut"); if(out) out.innerHTML = "";
 }
 async function approveStage(sid, btn){
