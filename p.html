@@ -68,7 +68,7 @@ h1{font-family:"Russo One",sans-serif;font-weight:400;font-size:1.625rem;line-he
 const API = /\.pages\.dev$/.test(location.hostname)
   ? "https://sa-master-api-preview.c6hht469s9.workers.dev"
   : "https://sa-master-api.c6hht469s9.workers.dev";
-const ROLES = ["Вентиляція", "Штукатурка", "Сантехніка", "Електрика", "Гіпсокартон", "Плитка", "Малярні роботи", "Меблювання", "Інше"];
+const ROLES = ["Виконроб", "Вентиляція", "Штукатурка", "Сантехніка", "Електрика", "Гіпсокартон", "Плитка", "Малярні роботи", "Меблювання", "Інше"];
 const qs = new URLSearchParams(location.search);
 const ID = qs.get("id") || "", KEY = qs.get("k") || "";
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
@@ -167,7 +167,7 @@ function planRows(res){
     if(waiting) text += `${text ? " · " : ""}⏳ запрошення надіслано${waiting > 1 ? ` (${waiting})` : ""}, чекаємо майстра`, state = state || "wait";
     return { r, state, text };
   });
-  const next = PLAN.findIndex(x => !x.state && x.r !== "Інше");
+  const next = PLAN.findIndex(x => !x.state && x.r !== "Інше" && x.r !== "Виконроб");  /* виконроб — за бажанням, не «наступний крок» */
   if(openStep < 0) openStep = next;
   /* Компактно: смужка етапів (тап — обрати етап) + один блок дій для обраного етапу */
   const x = PLAN[openStep] || PLAN[0];
