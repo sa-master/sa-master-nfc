@@ -4310,7 +4310,7 @@ body.inSec #pfAddPerson{display:none}
 /* Етап 2: бейджі PRO / EXPERT (видно лише коли paywall увімкнено і тариф нижчий) */
 .etPwBadge{display:inline-block;margin-left:.375rem;padding:.125rem .4rem;border-radius:.4rem;font-size:.6875rem;font-weight:800;letter-spacing:.04em;vertical-align:middle;color:#fff;background:#1F6BF2}
 .etPwBadge.expert{background:#7A3FF2}
-body.etpw-master :is([onclick^="openStockPick("],[onclick^="openStockScreen("],[onclick*="setCatalogMode('stock')"],[onclick^="openProfileLogoPicker("],[onclick^="actionToggleArchive("])::after,
+body.etpw-master :is([onclick^="openPassport("],[onclick^="openStockPick("],[onclick^="openStockScreen("],[onclick*="setCatalogMode('stock')"],[onclick^="openProfileLogoPicker("],[onclick^="actionToggleArchive("])::after,
 body.etpw-master #pfMadeWith + span::after{content:"PRO";display:inline-block;margin-left:.375rem;padding:.0625rem .35rem;border-radius:.35rem;font-size:.625rem;font-weight:800;letter-spacing:.04em;color:#fff;background:#1F6BF2;vertical-align:middle}
 body:is(.etpw-master,.etpw-pro) :is([onclick^="openSupplierRates("],[onclick^="openAddSupplierRate("],[onclick^="showPurchasePriceList("],[onclick^="openSupplierRequest("],[onclick^="openSupRequests("],[onclick^="shareSupplierLink("],[onclick^="openProcurementRequest("],[onclick^="openProcurementResponseFile("],[onclick^="openProcurementPlan("],[onclick^="openBestPriceProposal("],[onclick^="openBuyCheap("],[onclick^="openImportFile("],[onclick^="actionNewStage("],[onclick^="openJrn("],[onclick="setCsCurrency('EUR')"],[onclick="setCsCurrency('USD')"])::after{content:"EXPERT";display:inline-block;margin-left:.375rem;padding:.0625rem .35rem;border-radius:.35rem;font-size:.625rem;font-weight:800;letter-spacing:.04em;color:#fff;background:#7A3FF2;vertical-align:middle}
 </style>
@@ -5092,6 +5092,11 @@ body:is(.etpw-master,.etpw-pro) :is([onclick^="openSupplierRates("],[onclick^="o
       <div class="actionSheetRow" onclick="openJrn(actionsProjectId)">
         <div class="actionSheetIcon"><svg class="ic" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/></svg></div>
         <div class="actionSheetText">Журнал дій — відмінити помилку</div>
+      </div>
+
+      <div class="actionSheetRow" onclick="openPassport()">
+        <div class="actionSheetIcon"><svg class="ic" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h6M9 11h6M9 15h4"/></svg></div>
+        <div class="actionSheetText">Паспорт об’єкта (NFC / QR)</div>
       </div>
 
       <div class="actionSheetRow" id="actionNewStageRow" onclick="actionNewStage()">
@@ -6447,6 +6452,7 @@ async function authComplete(result){
 
   cloudSet(CLOUD_SESSION_KEY, JSON.stringify({ token: result.token, user: result.user }));
   cloudDel(CLOUD_SKIP_KEY);
+  setTimeout(() => passInviteOpen(), 1500);   /* Етап 4: суміжник за запрошенням увійшов — відкрити його етап у Паспорті */
 
   /* Дані, що вже були в хмарі за старим ключем, переходять в акаунт — один раз. */
   const legacyKey = cloudConfig().key;
@@ -26391,6 +26397,175 @@ function shouldShowOnboarding(){
 
 /* Ціни, вписані в каталог пізніше, підтягуються в позиції об’єктів без закупівельної ціни. */
 try{ fillMissingProjectPurchasePrices(); }catch(e){ console.error(e); }
+/* ==== Етап 4: Паспорт об'єкта ====
+   Майстер (PRO/EXPERT): «Паспорт об'єкта» в меню об'єкта → публічне постійне посилання sa-master.pro/p.html?id=…
+   (для NFC-мітки або QR). У Паспорт іде ЛИШЕ: назва/адреса, контакти майстра, перелік обладнання (назва, бренд,
+   кількість — без жодних цін), фото «До/Після», акт гідровипробувань. Сервер ще раз відкидає все зайве (pass.js).
+   Суміжник: посилання-запрошення від власника відкриває et.app (#pass=<id>.<token>) → додає свій етап і фото.
+   Ключі localStorage не додаються: стан Паспорта лежить у самому об'єкті (p.passport, p.passportPhotos). */
+const PASS_SITE = /\.pages\.dev$/.test(location.hostname) ? location.origin : "https://sa-master.pro";
+let passProjectId = null;
+
+function passProject(){ return projects.find(x => x.id === passProjectId); }
+function passPhotoMark(p, f){
+  const m = (p.passportPhotos || {})[f.id];
+  if(m) return m;
+  return p.workStartDate && f.at && f.at.slice(0, 10) < p.workStartDate ? "before" : "after";   /* авто: до початку робіт — «До» */
+}
+function passBuild(p){
+  const fx = (p.positions || []).filter(x => x.type === "material" && getPositionMaterialCategory(x) === "fixtures");
+  const list = fx.length ? fx : (p.positions || []).filter(x => x.type === "material");
+  let act = null;
+  try{ if(p.pressureAct && (p.pressureAct.systems || []).some(actSysDone)) act = actClientData(p); }catch(e){ act = null; }
+  return {
+    title: projectTitlePlain(p),
+    address: (p.client && p.client.address) || "",
+    workStart: p.workStartDate || "", workEnd: p.workEndDate || "",
+    master: { name: [profile.firstName, profile.lastName].filter(Boolean).join(" "), company: profile.company || "", phone: profile.phone || "" },
+    /* Лише назва, бренд, кількість. Ціни, закупівля, маржа, знижки — НЕ передаються. */
+    equipment: list.map(x => ({ name: positionClientName(x), brand: x.brand || "", qty: Number(x.qty) || null, unit: x.unit || "" })),
+    photos: (p.files || []).filter(f => /^image\//.test(f.type || "")).filter(f => passPhotoMark(p, f) !== "hide")
+      .map(f => ({ id: f.id, w: passPhotoMark(p, f), c: "" })),
+    act
+  };
+}
+function openPassport(){
+  passProjectId = actionsProjectId || currentProjectId;
+  try{ closeActionsSheet(); }catch(e){}
+  passRender();
+}
+function passRender(){
+  const p = passProject();
+  if(!p) return;
+  let el = document.getElementById("passSheet");
+  if(!el){ el = document.createElement("div"); el.id = "passSheet"; el.className = "addMenu"; el.onclick = e => { if(e.target === el) el.classList.remove("open"); }; document.body.appendChild(el); }
+  const pub = p.passport || null;
+  const imgs = (p.files || []).filter(f => /^image\//.test(f.type || ""));
+  const d = passBuild(p);
+  const lab = { before: "До", after: "Після", hide: "Сховано" };
+  el.innerHTML = `<div class="amSheet" role="dialog" aria-label="Паспорт об’єкта" style="max-height:88vh;overflow:auto">
+    <div class="amHead"><b>Паспорт об’єкта</b><button type="button" class="amClose" onclick="document.getElementById('passSheet').classList.remove('open')" aria-label="Закрити">✕</button></div>
+    <div class="arrHint">Публічна сторінка для клієнта: обладнання, фото, акт випробувань. Ціни й закупівля туди не потрапляють.</div>
+    <div class="arrHint">Обладнання: <b>${d.equipment.length}</b> поз. · Фото: <b>${d.photos.length}</b> · Акт: <b>${d.act ? "є" : "немає"}</b></div>
+    ${imgs.length ? `<div class="arrHint">Натисніть фото, щоб змінити: До → Після → Сховано</div>
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:.375rem">${imgs.map(f => { const m = passPhotoMark(p, f); return `<button type="button" onclick="passTogglePhoto('${escapeHtml(f.id)}')" style="position:relative;aspect-ratio:1;border-radius:.625rem;overflow:hidden;background:var(--card);opacity:${m === "hide" ? ".35" : "1"}"><img src="${escapeHtml(cloudConfig().server)}/f/${escapeHtml(f.id)}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover"><span style="position:absolute;left:.25rem;bottom:.25rem;background:rgba(0,0,0,.6);color:#fff;font-size:.6875rem;font-weight:800;border-radius:.375rem;padding:.0625rem .3rem">${lab[m]}</span></button>`; }).join("")}</div>`
+      : `<div class="arrHint">Фото додаються у вкладці файлів об’єкта.</div>`}
+    <button type="button" class="onbPrimary" onclick="passPublish()">${pub ? "Оновити Паспорт" : "Опублікувати Паспорт об’єкта"}</button>
+    ${pub ? `<div class="amItem" style="flex-direction:column;align-items:stretch;gap:.375rem">
+        <b style="font-size:.875rem">Посилання для NFC-мітки / QR</b>
+        <span style="font-size:.8125rem;word-break:break-all;color:var(--tm)">${escapeHtml(pub.url)}</span>
+        <div style="display:flex;gap:.5rem;flex-wrap:wrap">
+          <button type="button" class="chip" onclick="copyText('${escapeHtml(pub.url)}')">Копіювати</button>
+          <button type="button" class="chip" onclick="window.open('${escapeHtml(pub.url)}','_blank')">Відкрити</button>
+          ${"NDEFReader" in window ? `<button type="button" class="chip" onclick="passWriteNfc()">Записати на NFC</button>` : ""}
+        </div>
+      </div>
+      ${pub.ownerUrl ? `<div class="amItem" style="flex-direction:column;align-items:stretch;gap:.375rem">
+        <b style="font-size:.875rem">Посилання для власника</b>
+        <span style="font-size:.75rem;color:var(--tm)">Надішліть клієнту: з нього він зможе запросити плиточника, електрика тощо. На NFC-мітку не записуйте.</span>
+        <div style="display:flex;gap:.5rem"><button type="button" class="chip" onclick="copyText('${escapeHtml(pub.ownerUrl)}')">Копіювати</button></div>
+      </div>` : ""}` : ""}
+  </div>`;
+  requestAnimationFrame(() => el.classList.add("open"));
+}
+function passTogglePhoto(id){
+  const p = passProject(); if(!p) return;
+  const f = (p.files || []).find(x => x.id === id); if(!f) return;
+  const order = ["before", "after", "hide"];
+  const cur = passPhotoMark(p, f);
+  p.passportPhotos = { ...(p.passportPhotos || {}), [id]: order[(order.indexOf(cur) + 1) % 3] };
+  touchProject(p);
+  passRender();
+}
+async function passPublish(){
+  const p = passProject(); if(!p) return;
+  if(!cloudSession()){ toast("Увійдіть в акаунт — Паспорт зберігається в хмарі"); return; }
+  try{
+    const data = passBuild(p);
+    if(data.act) data.act = await actShrinkForLink(data.act);
+    const r = await fetch(`${cloudConfig().server}/pass`, { method:"POST", cache:"no-store",
+      headers:{ "Content-Type":"application/json", ...cloudAuthHeaders() }, body: JSON.stringify({ projectId: p.id, data }) });
+    const b = await r.json().catch(() => ({}));
+    if(r.status === 402 && b.paywall){ etPaywall("passport"); return; }
+    if(!r.ok){ toast(b.error || "Не вдалося опублікувати"); return; }
+    const url = b.url.replace("https://sa-master.pro", PASS_SITE);
+    p.passport = { id: b.id, url, ownerUrl: b.ownerUrl ? b.ownerUrl.replace("https://sa-master.pro", PASS_SITE) : ((p.passport || {}).ownerUrl || null), at: new Date().toISOString() };
+    touchProject(p);
+    toast("Паспорт опубліковано ✓");
+    passRender();
+  }catch(e){ toast("Немає зв’язку — перевірте інтернет"); }
+}
+async function passWriteNfc(){
+  const p = passProject(); if(!p || !p.passport) return;
+  try{
+    toast("Прикладіть телефон до NFC-мітки…", 4000);
+    await new NDEFReader().write({ records:[{ recordType:"url", data:p.passport.url }] });
+    toast("Записано на мітку ✓");
+  }catch(e){ toast("Не вдалося записати: " + (e.message || "NFC недоступний")); }
+}
+
+/* --- Суміжник за запрошенням (#pass=<id>.<token>) --- */
+const PASS_INVITE = (() => {
+  try{
+    const m = location.hash.match(/[#&]pass=([A-Za-z0-9]{6,20})\.([a-f0-9]{8,64})/);
+    if(m){ sessionStorage.setItem("sa_pass_invite", m[1] + "." + m[2]); history.replaceState(null, "", location.pathname + location.search); }
+    return sessionStorage.getItem("sa_pass_invite") || "";
+  }catch(e){ return ""; }
+})();
+let passStagePhotos = [];
+async function passInviteOpen(){
+  const inv = (() => { try{ return sessionStorage.getItem("sa_pass_invite") || ""; }catch(e){ return ""; } })();
+  if(!inv || !cloudSession()) return;
+  const [pid, token] = inv.split(".");
+  let info = {};
+  try{ const r = await fetch(`${cloudConfig().server}/pass/${pid}/invite/${token}`, { cache:"no-store" }); info = await r.json(); if(!r.ok) throw new Error(info.error); }
+  catch(e){ toast(e.message || "Запрошення не знайдено"); try{ sessionStorage.removeItem("sa_pass_invite"); }catch(_){} return; }
+  passStagePhotos = [];
+  let el = document.getElementById("passStageSheet");
+  if(!el){ el = document.createElement("div"); el.id = "passStageSheet"; el.className = "addMenu"; document.body.appendChild(el); }
+  el.innerHTML = `<div class="amSheet" role="dialog" aria-label="Ваш етап у Паспорті" style="max-height:88vh;overflow:auto">
+    <div class="amHead"><b>Ваш етап у Паспорті</b><button type="button" class="amClose" onclick="passInviteClose()" aria-label="Закрити">✕</button></div>
+    <div class="arrHint">Об’єкт: <b>${escapeHtml(info.title || "—")}</b>${info.address ? ` · ${escapeHtml(info.address)}` : ""}<br>Вас запросили як: <b>${escapeHtml(info.role || "")}</b></div>
+    <label class="formLabel">Що зроблено</label><input class="formInput" id="passStTitle" placeholder="Напр. Укладання плитки у ванній" value="${escapeHtml(info.role || "")}">
+    <label class="formLabel">Деталі (матеріали, гарантія)</label><textarea class="formInput" id="passStNote" rows="3"></textarea>
+    <label class="formLabel">Фото робіт</label><input type="file" id="passStFiles" accept="image/*" multiple class="formInput" onchange="passStageUpload(this.files)">
+    <div id="passStInfo" class="arrHint"></div>
+    <button type="button" class="onbPrimary" onclick="passStageSave('${escapeHtml(pid)}','${escapeHtml(token)}')">Додати в Паспорт</button>
+  </div>`;
+  requestAnimationFrame(() => el.classList.add("open"));
+}
+function passInviteClose(){ document.getElementById("passStageSheet")?.classList.remove("open"); }
+async function passStageUpload(list){
+  const info = document.getElementById("passStInfo");
+  for(const f0 of Array.from(list || []).slice(0, 12 - passStagePhotos.length)){
+    if(!/^image\//.test(f0.type)) continue;
+    if(info) info.textContent = "Завантажую фото…";
+    try{
+      const f = await filesShrink(f0);
+      const fd = new FormData(); fd.append("file", f, f.name);
+      const r = await fetch(`${cloudConfig().server}/f`, { method:"POST", headers: cloudAuthHeaders(), body: fd });
+      const d = await r.json().catch(() => ({}));
+      if(r.ok && d.id) passStagePhotos.push(d.id);
+    }catch(e){}
+  }
+  if(info) info.textContent = passStagePhotos.length ? `Фото: ${passStagePhotos.length}` : "";
+}
+async function passStageSave(pid, token){
+  const title = document.getElementById("passStTitle")?.value.trim() || "";
+  const note = document.getElementById("passStNote")?.value.trim() || "";
+  try{
+    const r = await fetch(`${cloudConfig().server}/pass/${pid}/stage`, { method:"POST", cache:"no-store",
+      headers:{ "Content-Type":"application/json", ...cloudAuthHeaders() }, body: JSON.stringify({ token, title, note, photos: passStagePhotos }) });
+    const b = await r.json().catch(() => ({}));
+    if(!r.ok){ toast(b.error || "Не вдалося зберегти"); return; }
+    try{ sessionStorage.removeItem("sa_pass_invite"); }catch(e){}
+    passInviteClose();
+    toast("Ваш етап додано в Паспорт ✓");
+    if(b.url) setTimeout(() => window.open(b.url, "_blank"), 600);
+  }catch(e){ toast("Немає зв’язку — перевірте інтернет"); }
+}
+setTimeout(() => { if(PASS_INVITE) passInviteOpen(); }, 2200);
+
 /* ==== Етап 2: тарифи Master / Pro / Expert + Soft Paywall ====
    Працює ЛИШЕ коли сервер каже paywall:true (ENABLE_PAYWALL = "true" у sa-master-api).
    Інакше — повний функціонал, як раніше. Немає даних про тариф (старий вхід, офлайн) — теж повний.
@@ -26399,13 +26574,13 @@ try{ fillMissingProjectPurchasePrices(); }catch(e){ console.error(e); }
 const PLAN_PERMISSIONS = { /* копія конфігу з sa-master-api/eco.js — міняти обидва разом */
   master: { maxActiveProjects: 2, currencies: ["UAH"], forceMadeWith: true, maxHydroActs: 1, maxTeam: 0,
     cloud: false, archive: false, logo: false, iban: false, stock: false, procurement: false, supplier: false,
-    brandRates: false, purchaseMargin: false, bestPrice: false, importExcel: false, copyObject: false, journal: false },
+    brandRates: false, purchaseMargin: false, bestPrice: false, importExcel: false, copyObject: false, journal: false, passport: false },
   pro: { maxActiveProjects: null, currencies: ["UAH"], forceMadeWith: false, maxHydroActs: null, maxTeam: 2,
     cloud: true, archive: true, logo: true, iban: true, stock: true, procurement: false, supplier: false,
-    brandRates: false, purchaseMargin: false, bestPrice: false, importExcel: false, copyObject: false, journal: false },
+    brandRates: false, purchaseMargin: false, bestPrice: false, importExcel: false, copyObject: false, journal: false, passport: true },
   expert: { maxActiveProjects: null, currencies: ["UAH", "EUR", "USD"], forceMadeWith: false, maxHydroActs: null, maxTeam: null,
     cloud: true, archive: true, logo: true, iban: true, stock: true, procurement: true, supplier: true,
-    brandRates: true, purchaseMargin: true, bestPrice: true, importExcel: true, copyObject: true, journal: true }
+    brandRates: true, purchaseMargin: true, bestPrice: true, importExcel: true, copyObject: true, journal: true, passport: true }
 };
 /* Який тариф відкриває функцію + текст вигоди у вікні */
 const ET_FEATURES = {
@@ -26425,7 +26600,8 @@ const ET_FEATURES = {
   bestPrice:      { need:"expert", title:"Підібрати вигідніше",          text:"et.app шукає дешевші пропозиції серед ваших постачальників." },
   importExcel:    { need:"expert", title:"Імпорт Excel",                  text:"Завантажуйте прайси та кошториси з Excel." },
   copyObject:     { need:"expert", title:"Копіювання об’єктів",           text:"Новий етап або об’єкт на основі наявного — без повторного введення." },
-  journal:        { need:"expert", title:"Журнал дій",                    text:"Кожна зміна записується — будь-яку можна відмінити." }
+  journal:        { need:"expert", title:"Журнал дій",                    text:"Кожна зміна записується — будь-яку можна відмінити." },
+  passport:       { need:"pro",    title:"Паспорт об’єкта",               text:"Публічна сторінка для клієнта під NFC-мітку чи QR: обладнання, фото «До/Після», акт випробувань." }
 };
 const ET_PLAN_RANK = { master:0, pro:1, expert:2 };
 
@@ -26473,6 +26649,7 @@ etWrap("openAddSupplierRate", etNeeds("brandRates"));
 etWrap("openImportFile", etNeeds("importExcel"));
 ["actionNewStage", "createStage"].forEach(n => etWrap(n, etNeeds("copyObject")));
 etWrap("openJrn", etNeeds("journal"));
+etWrap("openPassport", etNeeds("passport"));   /* Етап 4 */
 etWrap("setCsCurrency", cur => (etPlanInfo().perms.currencies.includes(cur) ? null : "currency"));
 etWrap("openNewProject", () => {
   const max = etPlanInfo().perms.maxActiveProjects;
