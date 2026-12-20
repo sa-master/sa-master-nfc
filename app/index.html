@@ -7636,6 +7636,7 @@ function touchProject(project){
   project.updatedAt = new Date().toISOString();
   saveProjects();
   if(typeof crewSoon === "function") crewSoon();
+  if(project && project.passport && typeof passAutoSoon === "function") passAutoSoon(project);   /* Паспорт: тихе оновлення */
 }
 
 function toggleBuyLater(positionId){
@@ -26421,6 +26422,7 @@ function passBuild(p){
     title: projectTitlePlain(p),
     address: (p.client && p.client.address) || "",
     workStart: p.workStartDate || "", workEnd: p.workEndDate || "",
+    done: String(p.completedAt || p.doneAt || "").slice(0, 10),
     master: { name: [profile.firstName, profile.lastName].filter(Boolean).join(" "), company: profile.company || "", phone: profile.phone || "" },
     /* Лише назва, бренд, кількість. Ціни, закупівля, маржа, знижки — НЕ передаються. */
     equipment: list.map(x => ({ name: positionClientName(x), brand: x.brand || "", qty: Number(x.qty) || null, unit: x.unit || "" })),
@@ -26445,7 +26447,7 @@ function passRender(){
   const lab = { before: "До", after: "Після", hide: "Сховано" };
   el.innerHTML = `<div class="amSheet" role="dialog" aria-label="Паспорт об’єкта" style="max-height:88vh;overflow:auto">
     <div class="amHead"><b>Паспорт об’єкта</b><button type="button" class="amClose" onclick="document.getElementById('passSheet').classList.remove('open')" aria-label="Закрити">✕</button></div>
-    <div class="arrHint">Сторінка для клієнта після робіт: фінальний кошторис, обладнання, фото, акт випробувань, ваш телефон і кнопка «Замовити сервіс». Закупівельні ціни й маржа туди не потрапляють.</div>
+    <div class="arrHint">Сторінка об’єкта для клієнта — з першого дня робіт. Оновлюється сама: кошторис, обладнання, фото, акт, етапи інших майстрів і кнопка «Замовити сервіс». Закупівельні ціни й маржа туди не потрапляють.</div>
     <div class="arrHint">Обладнання: <b>${d.equipment.length}</b> поз. · Фото: <b>${d.photos.length}</b> · Акт: <b>${d.act ? "є" : "немає"}</b> · Кошторис: <b>${passEstimates(p).length ? "є" : "ще не надсилали"}</b></div>
     ${imgs.length ? `<div class="arrHint">Натисніть фото, щоб змінити: До → Після → Сховано</div>
       <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:.375rem">${imgs.map(f => { const m = passPhotoMark(p, f); return `<button type="button" onclick="passTogglePhoto('${escapeHtml(f.id)}')" style="position:relative;aspect-ratio:1;border-radius:.625rem;overflow:hidden;background:var(--card);opacity:${m === "hide" ? ".35" : "1"}"><img src="${escapeHtml(cloudConfig().server)}/f/${escapeHtml(f.id)}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover"><span style="position:absolute;left:.25rem;bottom:.25rem;background:rgba(0,0,0,.6);color:#fff;font-size:.6875rem;font-weight:800;border-radius:.375rem;padding:.0625rem .3rem">${lab[m]}</span></button>`; }).join("")}</div>`
@@ -26454,7 +26456,7 @@ function passRender(){
     <button type="button" class="onbPrimary" onclick="passPublish()">${pub ? "Оновити Паспорт" : "Опублікувати Паспорт об’єкта"}</button>
     ${pub ? (() => { const link = pub.ownerUrl || pub.url; return `<div class="amItem" style="flex-direction:column;align-items:stretch;gap:.375rem">
         <b style="font-size:.875rem">Посилання для клієнта</b>
-        <span style="font-size:.75rem;color:var(--tm)">Надішліть клієнту у Viber чи Telegram. Посилання постійне: після «Оновити Паспорт» воно не змінюється.</span>
+        <span style="font-size:.75rem;color:var(--tm)">Надішліть клієнту у Viber чи Telegram на початку робіт. Посилання постійне, а вміст оновлюється сам, коли ви змінюєте об’єкт.</span>
         <span style="font-size:.8125rem;word-break:break-all;color:var(--tm)">${escapeHtml(link)}</span>
         <div style="display:flex;gap:.5rem;flex-wrap:wrap">
           ${navigator.share ? `<button type="button" class="chip" onclick="navigator.share({title:'Паспорт об’єкта',url:'${escapeHtml(link)}'}).catch(()=>{})">Надіслати</button>` : ""}
@@ -26523,6 +26525,23 @@ async function passPublish(){
     toast("Паспорт опубліковано ✓");
     passRender();
   }catch(e){ toast("Немає зв’язку — перевірте інтернет"); }
+}
+/* Паспорт живе весь час робіт: якщо його вже опубліковано, після змін в об’єкті тихо оновлюємо (раз на ~40 с). */
+const passAutoTimers = {};
+function passAutoSoon(p){
+  if(!p || !p.passport || !p.passport.id || !cloudSession()) return;
+  clearTimeout(passAutoTimers[p.id]);
+  passAutoTimers[p.id] = setTimeout(() => passAutoPush(p.id), 40000);
+}
+async function passAutoPush(id){
+  const p = projects.find(x => x.id === id); if(!p || !p.passport) return;
+  try{
+    const data = passBuild(p);
+    if(data.act) data.act = await actShrinkForLink(data.act);
+    const r = await fetch(`${cloudConfig().server}/pass`, { method:"POST", cache:"no-store",
+      headers:{ "Content-Type":"application/json", ...cloudAuthHeaders() }, body: JSON.stringify({ projectId: p.id, data, estimates: passEstimates(p) }) });
+    if(r.ok){ p.passport.at = new Date().toISOString(); saveProjects(); }
+  }catch(e){}
 }
 async function passWriteNfc(){
   const p = passProject(); if(!p || !p.passport) return;

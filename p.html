@@ -47,7 +47,7 @@ h1{font-family:"Russo One",sans-serif;font-weight:400;font-size:1.625rem;line-he
 const API = /\.pages\.dev$/.test(location.hostname)
   ? "https://sa-master-api-preview.c6hht469s9.workers.dev"
   : "https://sa-master-api.c6hht469s9.workers.dev";
-const ROLES = ["Плиточник", "Електрик", "Сантехнік", "Опалення", "Вентиляція", "Інше"];
+const ROLES = ["Вентиляція", "Штукатурка", "Сантехніка", "Електрика", "Гіпсокартон", "Плитка", "Малярні роботи", "Меблювання", "Інше"];
 const qs = new URLSearchParams(location.search);
 const ID = qs.get("id") || "", KEY = qs.get("k") || "";
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
@@ -76,7 +76,7 @@ async function load(){
   app.innerHTML = `
     <div class="brand"><img src="/logo.png" alt="">Паспорт об’єкта · SA-MASTER</div>
     <h1>${esc(d.title || "Об’єкт")}</h1>
-    <p class="sub">${esc(d.address)}${d.workStart ? ` · роботи з ${fdate(d.workStart)}${d.workEnd ? ` до ${fdate(d.workEnd)}` : ""}` : ""}</p>
+    <p class="sub"><span class="chip ${d.done ? "on" : ""}" style="cursor:default;display:inline-block;margin:0 .25rem .25rem 0">${d.done ? `✅ Роботи завершено ${fdate(d.done)}` : "🔧 Роботи тривають"}</span><br>${esc(d.address)}${d.workStart ? ` · роботи з ${fdate(d.workStart)}${d.workEnd ? ` до ${fdate(d.workEnd)}` : ""}` : ""}</p>
 
     ${m.name || m.company || m.phone ? `<div class="card"><h2>Майстер</h2>
       <div style="font-weight:800">${m.name ? esc(m.name) + (m.company ? ` <span class="muted">· ${esc(m.company)}</span>` : "") : esc(m.company || "Майстер")}</div>
@@ -113,14 +113,21 @@ async function load(){
     </div>`).join("")}
 
     ${res.owner ? `<div class="card"><h2>Запросити іншого майстра на цей об’єкт</h2>
-      <p class="muted" style="margin:0">Плиточник, електрик чи інший майстер додасть свій етап робіт і фото в цей Паспорт. Вхід — через Telegram в et.app.</p>
-      <div class="chips">${ROLES.map(r => `<button type="button" class="chip ${r === role ? "on" : ""}" onclick="role='${r}';load()">${r}</button>`).join("")}</div>
-      <button type="button" class="btn p" onclick="invite()">Запросити: ${esc(role)}</button>
+      <p class="muted" style="margin:0">Оберіть, кого запрошуєте, і надішліть йому посилання. Він додасть свої роботи й фото сюди ж — уся історія ремонту буде в одному місці.</p>
+      <div class="chips">${ROLES.map(r => `<button type="button" class="chip ${r === role ? "on" : ""}" onclick="pickRole(this)" data-r="${esc(r)}">${r}</button>`).join("")}</div>
+      <button type="button" class="btn p" id="invBtn" onclick="invite()">Запросити: ${esc(role)}</button>
       <div id="invOut" class="muted" style="margin-top:.5rem;word-break:break-all"></div>
     </div>` : ""}
     <p class="muted" style="text-align:center">Складено в et.app · sa-master.pro</p>`;
 }
 
+/* Вибір професії без перезавантаження сторінки (і без конфлікту з атрибутом role у кнопок) */
+function pickRole(btn){
+  role = btn.dataset.r;
+  document.querySelectorAll(".chips .chip").forEach(b => b.classList.toggle("on", b === btn));
+  const ib = document.getElementById("invBtn"); if(ib) ib.textContent = `Запросити: ${role}`;
+  const out = document.getElementById("invOut"); if(out) out.innerHTML = "";
+}
 async function invite(){
   const out = document.getElementById("invOut");
   try{
