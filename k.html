@@ -124,6 +124,7 @@ h1{letter-spacing:-.02em}
 
   <div id="content" class="hidden" style="display:flex;flex-direction:column;gap:14px">
     <a class="banner hidden" id="newer" href="#">Є новіша версія кошторису<u>Відкрити ›</u></a>
+    <a class="banner hidden" id="passport" href="#">🏠 Паспорт вашого об’єкта: етапи, фото, акт<u>Відкрити ›</u></a>
     <div class="prevok hidden" id="worksOk"></div>
     <div class="card">
       <span class="st hidden" id="status"></span>
@@ -188,6 +189,10 @@ async function load(){
     if(data.companyPhone){
       $("companyPhone").textContent = data.companyPhone;
       $("companyPhone").href = `tel:${String(data.companyPhone).replace(/[^\d+]/g, "")}`;
+    }
+    /* Паспорт об’єкта (et.app): лише наші адреси */
+    if(typeof data.passportUrl === "string" && /^https:\/\/(sa-master\.pro|[a-z0-9-]+\.pages\.dev)\/p\.html\?id=[A-Za-z0-9]{6,20}(&k=[A-Za-z0-9_-]{6,40})?$/.test(data.passportUrl)){
+      $("passport").href = data.passportUrl; $("passport").classList.remove("hidden");
     }
     $("title").textContent = data.title || "Кошторис";
     if(data.kind === "changes"){

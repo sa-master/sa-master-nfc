@@ -14146,6 +14146,9 @@ async function uploadQuoteForLink(project, pdfFile, xlsxFile){
     if(blob) form.append("logo", blob, "logo");
   }catch(e){}
   const data = lastQuoteData || {};
+  /* Паспорт об’єкта створюється сам із першим кошторисом: клієнт отримує його разом із кошторисом */
+  let passportUrl;
+  try{ passportUrl = (await passEnsure(project)) || undefined; }catch(e){ passportUrl = undefined; }
   /* Фото акта для сторінки клієнта — зменшені (до 640 px): у PDF вони в повному розмірі, а опис кошторису має бути легким */
   const act = data.act ? await actShrinkForLink(data.act) : undefined;
   form.append("meta", JSON.stringify({
@@ -14166,7 +14169,7 @@ async function uploadQuoteForLink(project, pdfFile, xlsxFile){
       return hasW && hasM ? "Кошторис на роботи й матеріали" : (data.title || "Кошторис");
     })(),
     sections: pendingClientSend && ["quote", "works", "materials", "doc"].includes(pendingClientSend.kind) ? clientPageSections(data) : undefined,
-    act,
+    act, passportUrl,
     startDate: upcomingStartDate(project) && !actFactual(project) ? upcomingStartDate(project) : undefined
   }));
   const cfg = cloudConfig();
@@ -14180,6 +14183,7 @@ async function uploadQuoteForLink(project, pdfFile, xlsxFile){
   if(!result.id) throw new Error("server");
   project.quoteLinks[quoteMode] = result.id;
   saveProjects();
+  if(project.passport) setTimeout(() => passAutoPush(project.id), 300);   /* новий кошторис одразу видно в Паспорті */
   /* Посилання через сервер: у месенджері — картка з назвою й сумою, далі відкривається sa-master.pro/k.html */
   return `${cfg.server}/k/${result.id}`;
 }
@@ -26533,6 +26537,21 @@ function passAutoSoon(p){
   clearTimeout(passAutoTimers[p.id]);
   passAutoTimers[p.id] = setTimeout(() => passAutoPush(p.id), 40000);
 }
+/* Тихо створює Паспорт (якщо тариф дозволяє) і повертає посилання для клієнта. Помилка — не заважає надсиланню кошторису. */
+async function passEnsure(p){
+  if(!p || !cloudSession() || (typeof etCan === "function" && !etCan("passport"))) return null;
+  if(p.passport && p.passport.ownerUrl) return p.passport.ownerUrl;
+  const data = passBuild(p);
+  if(data.act) data.act = await actShrinkForLink(data.act);
+  const r = await fetch(`${cloudConfig().server}/pass`, { method:"POST", cache:"no-store",
+    headers:{ "Content-Type":"application/json", ...cloudAuthHeaders() }, body: JSON.stringify({ projectId: p.id, data, estimates: passEstimates(p), newOwnerKey: true }) });
+  if(!r.ok) return null;
+  const b = await r.json().catch(() => ({}));
+  if(!b.id || !b.ownerUrl) return null;
+  p.passport = { id: b.id, url: b.url.replace("https://sa-master.pro", PASS_SITE), ownerUrl: b.ownerUrl.replace("https://sa-master.pro", PASS_SITE), at: new Date().toISOString() };
+  saveProjects();
+  return p.passport.ownerUrl;
+}
 async function passAutoPush(id){
   const p = projects.find(x => x.id === id); if(!p || !p.passport) return;
   try{
@@ -26560,7 +26579,7 @@ const PASS_INVITE = (() => {
     return sessionStorage.getItem("sa_pass_invite") || "";
   }catch(e){ return ""; }
 })();
-let passStagePhotos = [];
+let passStagePhotos = [], passStageEstFile = null;
 async function passInviteOpen(){
   const inv = (() => { try{ return sessionStorage.getItem("sa_pass_invite") || ""; }catch(e){ return ""; } })();
   if(!inv || !cloudSession()) return;
@@ -26568,7 +26587,7 @@ async function passInviteOpen(){
   let info = {};
   try{ const r = await fetch(`${cloudConfig().server}/pass/${pid}/invite/${token}`, { cache:"no-store" }); info = await r.json(); if(!r.ok) throw new Error(info.error); }
   catch(e){ toast(e.message || "Запрошення не знайдено"); try{ sessionStorage.removeItem("sa_pass_invite"); }catch(_){} return; }
-  passStagePhotos = [];
+  passStagePhotos = []; passStageEstFile = null;
   let el = document.getElementById("passStageSheet");
   if(!el){ el = document.createElement("div"); el.id = "passStageSheet"; el.className = "addMenu"; document.body.appendChild(el); }
   el.innerHTML = `<div class="amSheet" role="dialog" aria-label="Ваш етап у Паспорті" style="max-height:88vh;overflow:auto">
@@ -26577,6 +26596,10 @@ async function passInviteOpen(){
     <label class="formLabel">Що зроблено</label><input class="formInput" id="passStTitle" placeholder="Напр. Укладання плитки у ванній" value="${escapeHtml(info.role || "")}">
     <label class="formLabel">Деталі (матеріали, гарантія)</label><textarea class="formInput" id="passStNote" rows="3"></textarea>
     <label class="formLabel">Фото робіт</label><input type="file" id="passStFiles" accept="image/*" multiple class="formInput" onchange="passStageUpload(this.files)">
+    <label class="formLabel">Ваш кошторис для клієнта (необов’язково)</label>
+    <input class="formInput" id="passStTotal" inputmode="numeric" placeholder="Сума, грн">
+    <input type="file" id="passStEst" accept="application/pdf,image/*" class="formInput" onchange="passStageEstUpload(this.files)">
+    <div class="arrHint" id="passStEstInfo">Можна просто суму, або прикріпити свій кошторис файлом (PDF чи фото) — клієнт погодить його в Паспорті.</div>
     <div id="passStInfo" class="arrHint"></div>
     <button type="button" class="onbPrimary" onclick="passStageSave('${escapeHtml(pid)}','${escapeHtml(token)}')">Додати в Паспорт</button>
   </div>`;
@@ -26598,12 +26621,28 @@ async function passStageUpload(list){
   }
   if(info) info.textContent = passStagePhotos.length ? `Фото: ${passStagePhotos.length}` : "";
 }
+async function passStageEstUpload(list){
+  const f0 = (list || [])[0]; const info = document.getElementById("passStEstInfo");
+  if(!f0) return;
+  if(!/^(image\/|application\/pdf$)/.test(f0.type)){ toast("Лише PDF або фото"); return; }
+  if(info) info.textContent = "Завантажую кошторис…";
+  try{
+    const f = /^image\//.test(f0.type) ? await filesShrink(f0) : f0;
+    const fd = new FormData(); fd.append("file", f, f.name);
+    const r = await fetch(`${cloudConfig().server}/f`, { method:"POST", headers: cloudAuthHeaders(), body: fd });
+    const d = await r.json().catch(() => ({}));
+    if(!r.ok || !d.id) throw new Error(d.error || "");
+    passStageEstFile = d.id;
+    if(info) info.textContent = "Кошторис прикріплено ✓";
+  }catch(e){ if(info) info.textContent = "Не вдалося завантажити файл"; }
+}
 async function passStageSave(pid, token){
   const title = document.getElementById("passStTitle")?.value.trim() || "";
   const note = document.getElementById("passStNote")?.value.trim() || "";
   try{
     const r = await fetch(`${cloudConfig().server}/pass/${pid}/stage`, { method:"POST", cache:"no-store",
-      headers:{ "Content-Type":"application/json", ...cloudAuthHeaders() }, body: JSON.stringify({ token, title, note, photos: passStagePhotos }) });
+      headers:{ "Content-Type":"application/json", ...cloudAuthHeaders() }, body: JSON.stringify({ token, title, note, photos: passStagePhotos,
+        estimate: { total: Number(String(document.getElementById("passStTotal")?.value || "").replace(/[^\d.,]/g, "").replace(",", ".")) || 0, file: passStageEstFile } }) });
     const b = await r.json().catch(() => ({}));
     if(!r.ok){ toast(b.error || "Не вдалося зберегти"); return; }
     try{ sessionStorage.removeItem("sa_pass_invite"); }catch(e){}
