@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Паспорт об'єкта — SA-MASTER</title>
+<link rel="icon" href="/logo.png">
+<style>
+/* Етап 4: публічна сторінка «Паспорт об'єкта» (під NFC-мітку / QR). Дані — з sa-master-api /pass/<id>. */
+@font-face{font-family:"Russo One";src:url(/fonts/russo-one.woff2) format("woff2");font-display:swap}
+:root{--bg:#f2f3f7;--card:#fff;--t:#1c1c1e;--tm:#6b7178;--p:#1F6BF2;--ok:#1f9d55;--bad:#d64545;--br:rgba(120,120,128,.18)}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#1a1d23;--t:#f2f3f5;--tm:#9aa1ab;--br:rgba(255,255,255,.08)}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--t);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+.wrap{max-width:40rem;margin:0 auto;padding:1rem 1rem calc(6rem + env(safe-area-inset-bottom))}
+.brand{display:flex;align-items:center;gap:.5rem;color:var(--tm);font-size:.8125rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.brand img{width:1.75rem;height:1.75rem;border-radius:.5rem}
+h1{font-family:"Russo One",sans-serif;font-weight:400;font-size:1.625rem;line-height:1.2;margin:.75rem 0 .25rem}
+.sub{color:var(--tm);margin:0 0 1rem}
+.card{background:var(--card);border-radius:1.125rem;padding:1rem;margin:0 0 .875rem;border:1px solid var(--br)}
+.card h2{font-size:1rem;margin:0 0 .625rem;font-weight:800}
+.row{display:flex;justify-content:space-between;gap:.75rem;padding:.5rem 0;border-top:1px solid var(--br)}
+.row:first-of-type{border-top:0}
+.row span:last-child{color:var(--tm);white-space:nowrap}
+.btn{display:flex;align-items:center;justify-content:center;gap:.5rem;width:100%;height:3.125rem;border-radius:.875rem;border:0;font:inherit;font-weight:750;font-size:1rem;cursor:pointer;text-decoration:none}
+.btn.p{background:var(--p);color:#fff}
+.btn.s{background:rgba(31,107,242,.1);color:var(--p)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:.375rem}
+.grid a{position:relative;display:block;aspect-ratio:1;border-radius:.75rem;overflow:hidden;background:var(--bg)}
+.grid img{width:100%;height:100%;object-fit:cover}
+.tag{display:inline-block;font-size:.75rem;font-weight:800;padding:.125rem .5rem;border-radius:.5rem;background:rgba(31,107,242,.12);color:var(--p);margin:.25rem 0 .5rem}
+.ok{color:var(--ok);font-weight:800}.bad{color:var(--bad);font-weight:800}
+.chips{display:flex;flex-wrap:wrap;gap:.375rem;margin:.5rem 0 .75rem}
+.chip{border:1px solid var(--br);background:var(--bg);color:var(--t);border-radius:2rem;padding:.375rem .75rem;font:inherit;font-size:.875rem;font-weight:700;cursor:pointer}
+.chip.on{background:var(--p);color:#fff;border-color:transparent}
+.muted{color:var(--tm);font-size:.875rem}
+.foot{position:fixed;left:0;right:0;bottom:0;padding:.75rem 1rem calc(.75rem + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 35%)}
+.foot .btn{max-width:38rem;margin:0 auto}
+.err{text-align:center;padding:3rem 1rem;color:var(--tm)}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><div class="err">Завантаження…</div></div>
+<div class="foot"><a class="btn p" href="https://t.me/sa_master_pro_bot?start=client" target="_blank" rel="noopener">🛠 Замовити сервіс / обслуговування</a></div>
+<script>
+const API = /\.pages\.dev$/.test(location.hostname)
+  ? "https://sa-master-api-preview.c6hht469s9.workers.dev"
+  : "https://sa-master-api.c6hht469s9.workers.dev";
+const ROLES = ["Плиточник", "Електрик", "Сантехнік", "Опалення", "Вентиляція", "Інше"];
+const qs = new URLSearchParams(location.search);
+const ID = qs.get("id") || "", KEY = qs.get("k") || "";
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+const fdate = d => (d ? new Date(d).toLocaleDateString("uk-UA") : "");
+const photo = id => `${API}/f/${encodeURIComponent(id)}`;
+let role = ROLES[0];
+
+async function load(){
+  const app = document.getElementById("app");
+  if(!/^[A-Za-z0-9]{6,20}$/.test(ID)){ app.innerHTML = `<div class="err">Посилання неповне. Відкрийте його з NFC-мітки або QR-коду ще раз.</div>`; return; }
+  let res;
+  try{
+    const r = await fetch(`${API}/pass/${ID}${KEY ? `?k=${encodeURIComponent(KEY)}` : ""}`, { cache:"no-store" });
+    res = await r.json();
+    if(!r.ok) throw new Error(res.error || "");
+  }catch(e){ app.innerHTML = `<div class="err">Паспорт не знайдено. ${esc(e.message)}</div>`; return; }
+  const d = res.data || {}, m = d.master || {};
+  const before = (d.photos || []).filter(x => x.w === "before"), after = (d.photos || []).filter(x => x.w !== "before");
+  const gallery = list => `<div class="grid">${list.map(x => `<a href="${photo(x.id)}" target="_blank" rel="noopener"><img src="${photo(x.id)}" alt="${esc(x.c)}" loading="lazy"></a>`).join("")}</div>`;
+  const act = d.act;
+  document.title = `${d.title || "Паспорт об'єкта"} — SA-MASTER`;
+  app.innerHTML = `
+    <div class="brand"><img src="/logo.png" alt="">Паспорт об’єкта · SA-MASTER</div>
+    <h1>${esc(d.title || "Об’єкт")}</h1>
+    <p class="sub">${esc(d.address)}${d.workStart ? ` · роботи з ${fdate(d.workStart)}${d.workEnd ? ` до ${fdate(d.workEnd)}` : ""}` : ""}</p>
+
+    ${m.name || m.phone ? `<div class="card"><h2>Майстер</h2>
+      <div style="font-weight:800">${esc(m.name)}${m.company ? ` <span class="muted">· ${esc(m.company)}</span>` : ""}</div>
+      ${m.phone ? `<a class="btn s" style="margin-top:.75rem" href="tel:${esc(m.phone.replace(/[^\d+]/g, ""))}">📞 ${esc(m.phone)}</a>` : ""}
+    </div>` : ""}
+
+    ${(d.equipment || []).length ? `<div class="card"><h2>Встановлене обладнання</h2>
+      ${d.equipment.map(x => `<div class="row"><span>${esc(x.name)}${x.brand && !String(x.name).includes(x.brand) ? ` <span class="muted">· ${esc(x.brand)}</span>` : ""}</span><span>${x.qty ? `${esc(x.qty)} ${esc(x.unit)}` : ""}</span></div>`).join("")}
+    </div>` : ""}
+
+    ${before.length || after.length ? `<div class="card"><h2>Фото</h2>
+      ${before.length ? `<span class="tag">До</span>${gallery(before)}` : ""}
+      ${after.length ? `<div style="margin-top:${before.length ? ".75rem" : "0"}"><span class="tag">Після</span>${gallery(after)}</div>` : ""}
+    </div>` : ""}
+
+    ${act && (act.systems || []).length ? `<div class="card"><h2>Акт гідравлічних випробувань</h2>
+      <div class="muted">${fdate(act.date)}</div>
+      ${act.systems.map(x => `<div style="padding:.625rem 0;border-top:1px solid var(--br);margin-top:.5rem">
+        <div style="font-weight:800">${esc(x.l)} · <span class="${x.ok ? "ok" : "bad"}">${x.ok ? "✓ герметично" : "потребує уваги"}</span></div>
+        <div class="muted">${x.p != null ? `Тиск ${esc(x.p)} бар` : ""}${x.m != null ? ` · ${esc(x.m)} хв` : ""}${x.dt ? ` · ${esc(x.dt)}` : ""}</div>
+        ${(x.ph || []).length ? `<div class="grid" style="margin-top:.5rem">${x.ph.map(p => `<a href="${esc(p.src)}" target="_blank"><img src="${esc(p.src)}" alt="${esc(p.c)}"></a>`).join("")}</div>` : ""}
+      </div>`).join("")}
+      ${act.note ? `<p class="muted">${esc(act.note)}</p>` : ""}
+    </div>` : ""}
+
+    ${(res.stages || []).map(s => `<div class="card"><h2>${esc(s.title)}</h2>
+      <div class="muted">${esc(s.role)}${s.name ? ` · ${esc(s.name)}` : ""} · ${fdate(s.at)}</div>
+      ${s.note ? `<p style="margin:.5rem 0">${esc(s.note)}</p>` : ""}
+      ${(s.photos || []).length ? gallery(s.photos.map(id => ({ id, c:"" }))) : ""}
+    </div>`).join("")}
+
+    ${res.owner ? `<div class="card"><h2>Запросити іншого майстра на цей об’єкт</h2>
+      <p class="muted" style="margin:0">Плиточник, електрик чи інший майстер додасть свій етап робіт і фото в цей Паспорт. Вхід — через Telegram в et.app.</p>
+      <div class="chips">${ROLES.map(r => `<button type="button" class="chip ${r === role ? "on" : ""}" onclick="role='${r}';load()">${r}</button>`).join("")}</div>
+      <button type="button" class="btn p" onclick="invite()">Запросити: ${esc(role)}</button>
+      <div id="invOut" class="muted" style="margin-top:.5rem;word-break:break-all"></div>
+    </div>` : ""}
+    <p class="muted" style="text-align:center">Складено в et.app · sa-master.pro</p>`;
+}
+
+async function invite(){
+  const out = document.getElementById("invOut");
+  try{
+    const r = await fetch(`${API}/pass/${ID}/invite`, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ k: KEY, role }) });
+    const b = await r.json();
+    if(!r.ok) throw new Error(b.error || "Не вдалося створити запрошення");
+    const link = /\.pages\.dev$/.test(location.hostname) ? b.link.replace("https://sa-master.pro", location.origin) : b.link;
+    const text = `Запрошую додати ваш етап робіт (${role}) у Паспорт мого об'єкта. Відкрийте посилання та увійдіть через Telegram:`;
+    if(navigator.share){ try{ await navigator.share({ title:"Паспорт об'єкта", text, url: link }); }catch(e){} }
+    out.innerHTML = `<a class="btn s" style="margin:.25rem 0" href="https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}" target="_blank" rel="noopener">Надіслати в Telegram</a>${esc(link)}`;
+  }catch(e){ out.textContent = e.message; }
+}
+load();
+</script>
+</body>
+</html>
