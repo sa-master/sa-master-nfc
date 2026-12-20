@@ -47,6 +47,14 @@ h1{font-family:"Russo One",sans-serif;font-weight:400;font-size:1.625rem;line-he
 .step .st{font-size:.875rem;color:var(--tm)}
 .step .acts{display:grid;gap:.5rem;margin-top:.625rem}
 .step .acts .btn{height:2.75rem;font-size:.9375rem}
+.chip.pc.ok{background:rgba(31,157,85,.12);color:var(--ok);border-color:transparent}
+.chip.pc.wait{background:rgba(245,158,11,.14);color:#b45309;border-color:transparent}
+.chip.pc.sel{outline:2px solid var(--p);outline-offset:1px}
+.nextbox{background:rgba(31,107,242,.06);border-radius:.875rem;padding:.875rem}
+.nextbox .t{font-weight:800}
+.nextbox .st{font-size:.875rem;color:var(--tm)}
+.nextbox .acts{display:grid;gap:.5rem;margin-top:.625rem}
+.nextbox .acts .btn{height:2.75rem;font-size:.9375rem}
 .lnk{border:0;background:none;color:var(--p);font:inherit;font-weight:700;font-size:.875rem;padding:.25rem 0;cursor:pointer}
 .foot{position:fixed;left:0;right:0;bottom:0;padding:.75rem 1rem calc(.75rem + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 35%)}
 .foot .btn{max-width:38rem;margin:0 auto}
@@ -135,7 +143,7 @@ async function load(){
     </div>`).join("")}
 
     ${res.owner ? `<div class="card" id="plan"><h2>План ремонту</h2>
-      <p class="muted" style="margin:0 0 .5rem">Етапи по черзі. Коли настає час наступного — запросіть свого майстра або попросіть нас підібрати перевіреного. Можна запросити кількох і порівняти кошториси.</p>
+      <p class="muted" style="margin:0 0 .5rem">Етапи по черзі. Запросіть свого майстра або попросіть нас підібрати перевіреного. Можна кількох — і порівняти кошториси.</p>
       ${planHtml(res)}
     </div>` : ""}
     <p class="muted" style="text-align:center">Складено в et.app · sa-master.pro</p>`;
@@ -160,16 +168,18 @@ function planRows(res){
   });
   const next = PLAN.findIndex(x => !x.state && x.r !== "Інше");
   if(openStep < 0) openStep = next;
-  return PLAN.map((x, i) => `<div class="step ${x.state}${i === next ? " next" : ""}">
-      <div class="n">${x.state === "ok" ? "✓" : i + 1}</div>
-      <div class="b"><div class="t">${esc(x.r === "Інше" ? "Інший майстер" : x.r)}</div>
-        <div class="st">${i === next ? "<b style='color:var(--p)'>Наступний крок</b>" + (x.text ? " · " : "") : ""}${esc(x.text)}</div>
-        ${i === openStep ? `<div class="acts">
-          <button type="button" class="btn p" onclick="invite(${i})">👤 Запросити свого майстра</button>
-          <a class="btn s" href="${findLink(i)}" target="_blank" rel="noopener">🔎 Підібрати через SA-MASTER</a>
-          <div id="invOut" class="muted" style="word-break:break-all"></div></div>`
-        : `<button type="button" class="lnk" onclick="openStepAt(${i})">${x.state ? "+ Ще одного майстра" : "+ Додати майстра"}</button>`}
-      </div></div>`).join("");
+  /* Компактно: смужка етапів (тап — обрати етап) + один блок дій для обраного етапу */
+  const x = PLAN[openStep] || PLAN[0];
+  return `<div class="chips">${PLAN.map((p, i) => `<button type="button" class="chip pc ${p.state}${i === openStep ? " sel" : ""}" onclick="openStepAt(${i})">${p.state === "ok" ? "✓ " : p.state === "wait" ? "⏳ " : ""}${esc(p.r)}</button>`).join("")}</div>
+    <div class="nextbox">
+      <div class="t">${openStep === next ? "Наступний крок: " : ""}${esc(x.r === "Інше" ? "Інший майстер" : x.r)}</div>
+      ${x.text ? `<div class="st">${esc(x.text)}</div>` : ""}
+      <div class="acts">
+        <button type="button" class="btn p" onclick="invite(${openStep})">👤 ${x.state ? "Запросити ще майстра" : "Запросити свого майстра"}</button>
+        <a class="btn s" href="${findLink(openStep)}" target="_blank" rel="noopener">🔎 Підібрати через SA-MASTER</a>
+        <div id="invOut" class="muted" style="word-break:break-all"></div>
+      </div>
+    </div>`;
 }
 function openStepAt(i){ openStep = i; document.getElementById("planRows").innerHTML = planRows(LAST); }
 /* Друга дорога: підбір перевіреного майстра через бот (t.me/…?start=find_<id>_<номер професії>) */
