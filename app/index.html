@@ -14146,6 +14146,9 @@ async function uploadQuoteForLink(project, pdfFile, xlsxFile){
     if(blob) form.append("logo", blob, "logo");
   }catch(e){}
   const data = lastQuoteData || {};
+  /* Паспорт об’єкта створюється сам із першим кошторисом: клієнт отримує його разом із кошторисом */
+  let passportUrl;
+  try{ passportUrl = (await passEnsure(project)) || undefined; }catch(e){ passportUrl = undefined; }
   /* Фото акта для сторінки клієнта — зменшені (до 640 px): у PDF вони в повному розмірі, а опис кошторису має бути легким */
   const act = data.act ? await actShrinkForLink(data.act) : undefined;
   form.append("meta", JSON.stringify({
@@ -14166,7 +14169,7 @@ async function uploadQuoteForLink(project, pdfFile, xlsxFile){
       return hasW && hasM ? "Кошторис на роботи й матеріали" : (data.title || "Кошторис");
     })(),
     sections: pendingClientSend && ["quote", "works", "materials", "doc"].includes(pendingClientSend.kind) ? clientPageSections(data) : undefined,
-    act,
+    act, passportUrl,
     startDate: upcomingStartDate(project) && !actFactual(project) ? upcomingStartDate(project) : undefined
   }));
   const cfg = cloudConfig();
@@ -14180,6 +14183,7 @@ async function uploadQuoteForLink(project, pdfFile, xlsxFile){
   if(!result.id) throw new Error("server");
   project.quoteLinks[quoteMode] = result.id;
   saveProjects();
+  if(project.passport) setTimeout(() => passAutoPush(project.id), 300);   /* новий кошторис одразу видно в Паспорті */
   /* Посилання через сервер: у месенджері — картка з назвою й сумою, далі відкривається sa-master.pro/k.html */
   return `${cfg.server}/k/${result.id}`;
 }
@@ -26532,6 +26536,21 @@ function passAutoSoon(p){
   if(!p || !p.passport || !p.passport.id || !cloudSession()) return;
   clearTimeout(passAutoTimers[p.id]);
   passAutoTimers[p.id] = setTimeout(() => passAutoPush(p.id), 40000);
+}
+/* Тихо створює Паспорт (якщо тариф дозволяє) і повертає посилання для клієнта. Помилка — не заважає надсиланню кошторису. */
+async function passEnsure(p){
+  if(!p || !cloudSession() || (typeof etCan === "function" && !etCan("passport"))) return null;
+  if(p.passport && p.passport.ownerUrl) return p.passport.ownerUrl;
+  const data = passBuild(p);
+  if(data.act) data.act = await actShrinkForLink(data.act);
+  const r = await fetch(`${cloudConfig().server}/pass`, { method:"POST", cache:"no-store",
+    headers:{ "Content-Type":"application/json", ...cloudAuthHeaders() }, body: JSON.stringify({ projectId: p.id, data, estimates: passEstimates(p), newOwnerKey: true }) });
+  if(!r.ok) return null;
+  const b = await r.json().catch(() => ({}));
+  if(!b.id || !b.ownerUrl) return null;
+  p.passport = { id: b.id, url: b.url.replace("https://sa-master.pro", PASS_SITE), ownerUrl: b.ownerUrl.replace("https://sa-master.pro", PASS_SITE), at: new Date().toISOString() };
+  saveProjects();
+  return p.passport.ownerUrl;
 }
 async function passAutoPush(id){
   const p = projects.find(x => x.id === id); if(!p || !p.passport) return;

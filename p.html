@@ -83,8 +83,9 @@ async function load(){
       ${m.phone ? `<a class="btn s" style="margin-top:.75rem" href="tel:${esc(m.phone.replace(/[^\d+]/g, ""))}">📞 ${esc(m.phone)}</a>` : ""}
     </div>` : ""}
 
-    ${est.length ? `<div class="card"><h2>Фінальний кошторис</h2>
-      ${est.map(e => `<a class="btn s" style="margin-top:.5rem;height:auto;min-height:3.125rem;padding:.5rem 1rem;text-align:center" href="${esc(e.url)}" target="_blank" rel="noopener">📄 ${esc(e.label || "Кошторис")}${e.total ? ` · ${Math.round(Number(e.total)).toLocaleString("uk-UA")} грн` : ""}</a>`).join("")}
+    ${est.length ? `<div class="card"><h2>Кошторис</h2>
+      ${est.map(e => `<div class="muted" style="margin-bottom:.25rem">${e.approvedAt ? `<b style="color:#16a34a">✓ Погоджено ${fdate(e.approvedAt)}</b>` : e.declinedAt ? "Ви попросили змінити кошторис — майстер надішле нову версію" : `<b style="color:var(--p)">Чекає вашого погодження</b>`}</div>
+      <a class="btn ${e.approvedAt ? "s" : "p"}" style="height:auto;min-height:3.125rem;padding:.5rem 1rem;text-align:center" href="${esc(e.url)}" target="_blank" rel="noopener">📄 ${e.approvedAt ? "Переглянути" : "Переглянути й погодити"}: ${esc(e.label || "Кошторис")}${e.total ? ` · ${Math.round(Number(e.total)).toLocaleString("uk-UA")} грн` : ""}</a>`).join("")}
     </div>` : ""}
 
     ${(d.equipment || []).length ? `<div class="card"><h2>Встановлене обладнання</h2>
