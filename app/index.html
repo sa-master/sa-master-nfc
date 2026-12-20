@@ -26427,7 +26427,9 @@ function passBuild(p){
     address: (p.client && p.client.address) || "",
     workStart: p.workStartDate || "", workEnd: p.workEndDate || "",
     done: String(p.completedAt || p.doneAt || "").slice(0, 10),
-    master: { name: [profile.firstName, profile.lastName].filter(Boolean).join(" "), company: profile.company || "", phone: profile.phone || "" },
+    master: { name: [profile.firstName, profile.lastName].filter(Boolean).join(" "), company: profile.company || "", phone: profile.phone || "",
+      /* професії майстра → «План ремонту» в Паспорті показує їх як «ваш майстер» */
+      roles: (Array.isArray(profile.trades) ? profile.trades : []).map(id => (TRADES.find(x => x.id === id) || {}).label).filter(Boolean) },
     /* Лише назва, бренд, кількість. Ціни, закупівля, маржа, знижки — НЕ передаються. */
     equipment: list.map(x => ({ name: positionClientName(x), brand: x.brand || "", qty: Number(x.qty) || null, unit: x.unit || "" })),
     photos: (p.files || []).filter(f => /^image\//.test(f.type || "")).filter(f => passPhotoMark(p, f) !== "hide")
