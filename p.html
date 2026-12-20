@@ -70,7 +70,8 @@ h1{font-family:"Russo One",sans-serif;font-weight:400;font-size:1.625rem;line-he
 const API = /\.pages\.dev$/.test(location.hostname)
   ? "https://sa-master-api-preview.c6hht469s9.workers.dev"
   : "https://sa-master-api.c6hht469s9.workers.dev";
-const ROLES = ["Виконроб", "Вентиляція", "Штукатурка", "Сантехніка", "Електрика", "Гіпсокартон", "Плитка", "Малярні роботи", "Меблювання", "Інше"];
+/* Виконроби й дизайнери — лише в боті (спільнота SA-MASTER), у Паспорті їх немає */
+const ROLES = ["Вентиляція", "Штукатурка", "Сантехніка", "Електрика", "Гіпсокартон", "Плитка", "Малярні роботи", "Меблювання", "Інше"];
 const qs = new URLSearchParams(location.search);
 const ID = qs.get("id") || "", KEY = qs.get("k") || "";
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
@@ -207,7 +208,7 @@ function planRows(res){
     return { r, state, text };
   });
   /* Виконроб працює зі своєю бригадою: якщо він є — «наступний крок» не підказуємо, бригада робить решту */
-  const foreman = PLAN[0].state === "ok";
+  const foreman = PLAN.some(x => x.r === "Виконроб" && x.state === "ok");
   const next = foreman ? -1 : PLAN.findIndex(x => !x.state && x.r !== "Інше" && x.r !== "Виконроб");
   if(openStep < 0) openStep = next < 0 ? 0 : next;
   /* Компактно: смужка етапів (тап — обрати етап) + один блок дій для обраного етапу */
@@ -227,7 +228,9 @@ function planRows(res){
 }
 function openStepAt(i){ openStep = i; document.getElementById("planRows").innerHTML = planRows(LAST); }
 /* Друга дорога: підбір перевіреного майстра через бот (t.me/…?start=find_<id>_<номер професії>) */
-function findLink(i){ return `https://t.me/sa_master_pro_bot?start=find_${ID}_${i}`; }
+/* Номери професій — як у боті (PASS_FIND_ROLES), шукаємо за назвою, щоб списки могли відрізнятись */
+const BOT_FIND_ROLES = ["Виконроб", "Вентиляція", "Штукатурка", "Сантехніка", "Електрика", "Гіпсокартон", "Плитка", "Малярні роботи", "Меблювання", "Інше"];
+function findLink(i){ const n = BOT_FIND_ROLES.indexOf(ROLES[i]); return `https://t.me/sa_master_pro_bot?start=find_${ID}_${n < 0 ? BOT_FIND_ROLES.length - 1 : n}`; }
 async function approveStage(sid, btn){
   if(!confirm("Погодити кошторис цього майстра?")) return;
   btn.disabled = true;
