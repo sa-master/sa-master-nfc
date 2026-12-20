@@ -79,6 +79,11 @@ async function load(){
       ${m.phone ? `<a class="btn s" style="margin-top:.75rem" href="tel:${esc(m.phone.replace(/[^\d+]/g, ""))}">📞 ${esc(m.phone)}</a>` : ""}
     </div>` : ""}
 
+    ${(res.estimates || []).length ? `<div class="card"><h2>Фінальний кошторис</h2>
+      <p class="muted" style="margin:0 0 .75rem">Бачите лише ви як власник: за посиланням з NFC-мітки кошторису не видно.</p>
+      ${res.estimates.map(e => `<a class="btn s" style="margin-top:.5rem" href="${esc(e.url)}" target="_blank" rel="noopener">📄 ${esc(e.label || "Кошторис")}${e.total ? ` · ${Number(e.total).toLocaleString("uk-UA")} грн` : ""}</a>`).join("")}
+    </div>` : ""}
+
     ${(d.equipment || []).length ? `<div class="card"><h2>Встановлене обладнання</h2>
       ${d.equipment.map(x => `<div class="row"><span>${esc(x.name)}${x.brand && !String(x.name).includes(x.brand) ? ` <span class="muted">· ${esc(x.brand)}</span>` : ""}</span><span>${x.qty ? `${esc(x.qty)} ${esc(x.unit)}` : ""}</span></div>`).join("")}
     </div>` : ""}

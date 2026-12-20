@@ -26446,7 +26446,7 @@ function passRender(){
   el.innerHTML = `<div class="amSheet" role="dialog" aria-label="Паспорт об’єкта" style="max-height:88vh;overflow:auto">
     <div class="amHead"><b>Паспорт об’єкта</b><button type="button" class="amClose" onclick="document.getElementById('passSheet').classList.remove('open')" aria-label="Закрити">✕</button></div>
     <div class="arrHint">Публічна сторінка для клієнта: обладнання, фото, акт випробувань. Ціни й закупівля туди не потрапляють.</div>
-    <div class="arrHint">Обладнання: <b>${d.equipment.length}</b> поз. · Фото: <b>${d.photos.length}</b> · Акт: <b>${d.act ? "є" : "немає"}</b></div>
+    <div class="arrHint">Обладнання: <b>${d.equipment.length}</b> поз. · Фото: <b>${d.photos.length}</b> · Акт: <b>${d.act ? "є" : "немає"}</b> · Кошторис: <b>${passEstimates(p).length ? "є (бачить лише власник)" : "ще не надсилали"}</b></div>
     ${imgs.length ? `<div class="arrHint">Натисніть фото, щоб змінити: До → Після → Сховано</div>
       <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:.375rem">${imgs.map(f => { const m = passPhotoMark(p, f); return `<button type="button" onclick="passTogglePhoto('${escapeHtml(f.id)}')" style="position:relative;aspect-ratio:1;border-radius:.625rem;overflow:hidden;background:var(--card);opacity:${m === "hide" ? ".35" : "1"}"><img src="${escapeHtml(cloudConfig().server)}/f/${escapeHtml(f.id)}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover"><span style="position:absolute;left:.25rem;bottom:.25rem;background:rgba(0,0,0,.6);color:#fff;font-size:.6875rem;font-weight:800;border-radius:.375rem;padding:.0625rem .3rem">${lab[m]}</span></button>`; }).join("")}</div>`
       : `<div class="arrHint">Фото ще немає. Додайте фото «до» і «після» — вони з’являться в Паспорті.</div>`}
@@ -26505,6 +26505,11 @@ function passTogglePhoto(id){
   touchProject(p);
   passRender();
 }
+/* Фінальний кошторис = останні надіслані клієнту посилання (k.html). У Паспорті їх бачить лише власник. */
+function passEstimates(p){
+  const q = p.quoteLinks || {};
+  return ["all", "works", "materials"].map(m => q[m]).filter(Boolean);
+}
 async function passPublish(){
   const p = passProject(); if(!p) return;
   if(!cloudSession()){ toast("Увійдіть в акаунт — Паспорт зберігається в хмарі"); return; }
@@ -26512,7 +26517,7 @@ async function passPublish(){
     const data = passBuild(p);
     if(data.act) data.act = await actShrinkForLink(data.act);
     const r = await fetch(`${cloudConfig().server}/pass`, { method:"POST", cache:"no-store",
-      headers:{ "Content-Type":"application/json", ...cloudAuthHeaders() }, body: JSON.stringify({ projectId: p.id, data }) });
+      headers:{ "Content-Type":"application/json", ...cloudAuthHeaders() }, body: JSON.stringify({ projectId: p.id, data, estimates: passEstimates(p) }) });
     const b = await r.json().catch(() => ({}));
     if(r.status === 402 && b.paywall){ etPaywall("passport"); return; }
     if(!r.ok){ toast(b.error || "Не вдалося опублікувати"); return; }
