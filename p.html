@@ -143,9 +143,10 @@ async function load(){
       ${s.note ? `<p style="margin:.5rem 0">${esc(s.note)}</p>` : ""}
       ${(s.photos || []).length ? gallery(s.photos.map(id => ({ id, c:"" }))) : ""}
       ${s.estimate ? `<div class="row" style="margin-top:.5rem"><span><b>Кошторис${s.estimate.total ? `: ${Math.round(s.estimate.total).toLocaleString("uk-UA")} грн` : ""}</b></span>
-        ${s.estimate.file ? `<a href="${photo(s.estimate.file)}" target="_blank" rel="noopener">Відкрити</a>` : ""}</div>
+        ${s.estimate.file ? `<a href="${photo(s.estimate.file)}" target="_blank" rel="noopener">Відкрити</a>` : s.estimate.url && s.estimate.approvedAt ? `<a href="${esc(s.estimate.url)}" target="_blank" rel="noopener">Відкрити</a>` : ""}</div>
         ${s.estimate.approvedAt ? `<div style="color:#16a34a;font-weight:800">✓ Погоджено ${fdate(s.estimate.approvedAt)}</div>`
           : lost(s) ? `<div class="muted" style="font-weight:700">Цей кошторис не обрано — ви вже обрали іншого майстра: ${esc(chosen.get(s.role))}.</div>`
+          : s.estimate.url ? `${s.estimate.declinedAt ? `<div class="muted">Ви попросили змінити кошторис — майстер надішле нову версію</div>` : ""}<a class="btn p" style="margin-top:.5rem" href="${esc(s.estimate.url)}" target="_blank" rel="noopener">📄 Переглянути й погодити</a>`   /* кошторис з et.app — погодження на його сторінці */
           : `<button type="button" class="btn p" style="margin-top:.5rem" onclick="approveStage('${esc(s.sid)}', this)">Погоджую кошторис</button>`}` : ""}
     </div>`).join("")}
 

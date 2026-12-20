@@ -14154,7 +14154,7 @@ async function uploadQuoteForLink(project, pdfFile, xlsxFile){
   const data = lastQuoteData || {};
   /* Паспорт об’єкта створюється сам із першим кошторисом: клієнт отримує його разом із кошторисом */
   let passportUrl;
-  try{ passportUrl = (await passEnsure(project)) || undefined; }catch(e){ passportUrl = undefined; }
+  try{ passportUrl = project.passStage ? undefined : ((await passEnsure(project)) || undefined); }catch(e){ passportUrl = undefined; }
   /* Фото акта для сторінки клієнта — зменшені (до 640 px): у PDF вони в повному розмірі, а опис кошторису має бути легким */
   const act = data.act ? await actShrinkForLink(data.act) : undefined;
   form.append("meta", JSON.stringify({
@@ -14190,6 +14190,7 @@ async function uploadQuoteForLink(project, pdfFile, xlsxFile){
   project.quoteLinks[quoteMode] = result.id;
   saveProjects();
   if(project.passport) setTimeout(() => passAutoPush(project.id), 300);   /* новий кошторис одразу видно в Паспорті */
+  if(project.passStage) setTimeout(() => passStageLinkQuote(project, result.id), 300);   /* запрошений майстер: кошторис — у його етап чужого Паспорта */
   /* Посилання через сервер: у месенджері — картка з назвою й сумою, далі відкривається sa-master.pro/k.html */
   return `${cfg.server}/k/${result.id}`;
 }
@@ -15960,6 +15961,7 @@ function openEditProject(id){
 }
 
 function closeProjectSheet(){
+  try{ passStagePending = null; }catch(e){}   /* скасували «Скласти кошторис в et.app» — зв'язок з Паспортом не тягнемо в наступний об'єкт */
   document.getElementById("projectSheet").classList.remove("open");
   editingProjectId = null;
 }
@@ -16193,6 +16195,8 @@ function saveProjectSheet(){
       createdAt: now,
       updatedAt: now
     };
+    /* Запрошений майстер склав кошторис в et.app — об'єкт пов'язаний з етапом у чужому Паспорті */
+    if(passStagePending){ project.passStage = passStagePending; passStagePending = null; }
 
     projects.push(project);
     saveProjects();
@@ -26647,9 +26651,13 @@ async function passInviteOpen(){
     <div class="amHead"><b>${st ? "Ваш етап у Паспорті" : "Додайте свій етап"}</b><button type="button" class="amClose" onclick="passInviteClose()" aria-label="Закрити">✕</button></div>
     <div class="arrHint">Об’єкт: <b>${escapeHtml(info.title || "—")}</b>${info.address ? ` · ${escapeHtml(info.address)}` : ""}<br>Ваш напрям: <b>${escapeHtml(info.role || "")}</b>. Клієнт побачить це у своєму Паспорті об’єкта.</div>
     <label class="formLabel">1. Кошторис для клієнта</label>
+    ${est.q ? `<div class="arrHint" style="color:var(--green,#16a34a)">✓ Кошторис з et.app уже в Паспорті клієнта. Змінили — надішліть його клієнту ще раз, Паспорт оновиться сам.</div>
+      <button type="button" class="onbLink" onclick="passStageMakeQuote('${escapeHtml(pid)}','${escapeHtml(token)}')">Відкрити кошторис в et.app</button>`
+      : `<button type="button" class="onbPrimary" style="margin-top:.375rem" onclick="passStageMakeQuote('${escapeHtml(pid)}','${escapeHtml(token)}')">Скласти кошторис в et.app</button>
+    <div class="arrHint">Повний кошторис з пунктами. Клієнт погодить його в один дотик. Або вкажіть просто суму чи прикріпіть свій файл:</div>
     <input class="formInput" id="passStTotal" inputmode="numeric" placeholder="Сума, грн" value="${est.total ? escapeHtml(String(est.total)) : ""}">
     ${fileBtn("passStEst", "application/pdf,image/*", false, est.file ? "📎 Замінити файл кошторису" : "📎 Прикріпити файл кошторису (PDF чи фото)", "passStageEstUpload")}
-    <div class="arrHint" id="passStEstInfo">${est.file ? "Кошторис прикріплено ✓" : "Можна лише суму, а можна свій кошторис файлом. Клієнт погодить його в Паспорті."}</div>
+    <div class="arrHint" id="passStEstInfo">${est.file ? "Кошторис прикріплено ✓" : ""}</div>`}
     <label class="formLabel">2. Назва етапу</label>
     <input class="formInput" id="passStTitle" placeholder="Напр. ${escapeHtml(info.role || "Роботи")} у квартирі" value="${escapeHtml((st && st.title) || "")}">
     <label class="formLabel">Деталі (матеріали, терміни, гарантія)</label><textarea class="formInput" id="passStNote" rows="3">${escapeHtml((st && st.note) || "")}</textarea>
@@ -26658,6 +26666,7 @@ async function passInviteOpen(){
     <div id="passStInfo" class="arrHint">${passStagePhotos.length ? `Фото: ${passStagePhotos.length}` : ""}</div>
     <button type="button" class="onbPrimary" onclick="passStageSave('${escapeHtml(pid)}','${escapeHtml(token)}')">${st ? "Зберегти зміни" : "Додати в Паспорт"}</button>
   </div>`;
+  el.dataset.q = est.q || "";
   el.dataset.title = info.title || ""; el.dataset.address = info.address || ""; el.dataset.role = info.role || "";
   requestAnimationFrame(() => el.classList.add("open"));
 }
@@ -26665,6 +26674,36 @@ function passInviteClose(){
   document.getElementById("passStageSheet")?.classList.remove("open");
   try{ sessionStorage.removeItem("sa_pass_invite"); }catch(e){}
   if(shouldShowOnboarding()) setTimeout(openOnboarding, 300);   /* анкету нового користувача — після етапу */
+}
+/* «Скласти кошторис в et.app»: новий об'єкт з назвою й адресою з запрошення (ліміт об'єктів тарифу — як завжди) */
+let passStagePending = null;
+function passStageMakeQuote(pid, token){
+  const el = document.getElementById("passStageSheet");
+  const existing = projects.find(p => p.passStage && p.passStage.pid === pid && p.passStage.token === token);
+  el?.classList.remove("open");
+  if(existing){ currentProjectId = existing.id; render(); return; }
+  passStagePending = { pid, token };
+  openNewProject();
+  if(!document.getElementById("projectSheet")?.classList.contains("open")){ passStagePending = null; return; }   /* ліміт тарифу — показали вікно PRO замість форми */
+  const t = document.getElementById("npTitle"), a = document.getElementById("npAddress");
+  if(t && !t.value) t.value = [(el && el.dataset.role) || "", (el && el.dataset.title) || ""].filter(Boolean).join(" — ");
+  if(a && !a.value) a.value = (el && el.dataset.address) || "";
+}
+/* Надіслали клієнту кошторис з такого об'єкта — він стає кошторисом етапу в Паспорті (решта етапу зберігається) */
+async function passStageLinkQuote(project, qid){
+  const { pid, token } = project.passStage || {};
+  if(!pid || !token || !cloudSession()) return;
+  try{
+    const info = await passInviteFetch(pid, token);
+    const st = info.stage || {};
+    const r = await fetch(`${cloudConfig().server}/pass/${pid}/stage`, { method:"POST", cache:"no-store",
+      headers:{ "Content-Type":"application/json", ...cloudAuthHeaders() },
+      body: JSON.stringify({ token, title: st.title || project.title || info.role, note: st.note || "", photos: st.photos || [], estimate: { q: qid } }) });
+    if(r.ok){
+      passJoinedSave({ pid, token, title: info.title || "", address: info.address || "", role: info.role || "", at: new Date().toISOString() });
+      toast("Кошторис додано в Паспорт клієнта ✓");
+    }
+  }catch(e){}
 }
 async function passStageUpload(list){
   const info = document.getElementById("passStInfo");
@@ -26703,7 +26742,7 @@ async function passStageSave(pid, token){
   try{
     const r = await fetch(`${cloudConfig().server}/pass/${pid}/stage`, { method:"POST", cache:"no-store",
       headers:{ "Content-Type":"application/json", ...cloudAuthHeaders() }, body: JSON.stringify({ token, title, note, photos: passStagePhotos,
-        estimate: { total: Number(String(document.getElementById("passStTotal")?.value || "").replace(/[^\d.,]/g, "").replace(",", ".")) || 0, file: passStageEstFile } }) });
+        estimate: el && el.dataset.q ? { q: el.dataset.q } : { total: Number(String(document.getElementById("passStTotal")?.value || "").replace(/[^\d.,]/g, "").replace(",", ".")) || 0, file: passStageEstFile } }) });
     const b = await r.json().catch(() => ({}));
     if(!r.ok){ toast(b.error || "Не вдалося зберегти"); return; }
     passJoinedSave({ pid, token, title: (el && el.dataset.title) || "", address: (el && el.dataset.address) || "", role: (el && el.dataset.role) || "", at: new Date().toISOString() });
