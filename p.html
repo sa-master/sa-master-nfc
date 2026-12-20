@@ -35,6 +35,19 @@ h1{font-family:"Russo One",sans-serif;font-weight:400;font-size:1.625rem;line-he
 .chip{border:1px solid var(--br);background:var(--bg);color:var(--t);border-radius:2rem;padding:.375rem .75rem;font:inherit;font-size:.875rem;font-weight:700;cursor:pointer}
 .chip.on{background:var(--p);color:#fff;border-color:transparent}
 .muted{color:var(--tm);font-size:.875rem}
+.step{display:flex;gap:.75rem;padding:.75rem 0;border-top:1px solid var(--br)}
+.step:first-of-type{border-top:0}
+.step .n{flex:0 0 1.75rem;height:1.75rem;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:.8125rem;background:var(--bg);border:1px solid var(--br);color:var(--tm)}
+.step.ok .n{background:var(--ok);color:#fff;border-color:transparent}
+.step.wait .n{background:#f59e0b;color:#fff;border-color:transparent}
+.step.next{background:rgba(31,107,242,.06);margin:0 -1rem;padding:.75rem 1rem}
+.step.next .n{background:var(--p);color:#fff;border-color:transparent}
+.step .b{flex:1;min-width:0}
+.step .t{font-weight:800}
+.step .st{font-size:.875rem;color:var(--tm)}
+.step .acts{display:grid;gap:.5rem;margin-top:.625rem}
+.step .acts .btn{height:2.75rem;font-size:.9375rem}
+.lnk{border:0;background:none;color:var(--p);font:inherit;font-weight:700;font-size:.875rem;padding:.25rem 0;cursor:pointer}
 .foot{position:fixed;left:0;right:0;bottom:0;padding:.75rem 1rem calc(.75rem + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 35%)}
 .foot .btn{max-width:38rem;margin:0 auto}
 .err{text-align:center;padding:3rem 1rem;color:var(--tm)}
@@ -53,7 +66,6 @@ const ID = qs.get("id") || "", KEY = qs.get("k") || "";
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const fdate = d => (d ? new Date(d).toLocaleDateString("uk-UA") : "");
 const photo = id => `${API}/f/${encodeURIComponent(id)}`;
-let role = ROLES[0];
 /* «Замовити сервіс»: бот одразу знає, з якого об'єкта клієнт (t.me/…?start=svc_<id>) */
 if(/^[A-Za-z0-9]{6,20}$/.test(ID)) document.getElementById("svcBtn").href = `https://t.me/sa_master_pro_bot?start=svc_${ID}`;
 
@@ -122,27 +134,46 @@ async function load(){
           : `<button type="button" class="btn p" style="margin-top:.5rem" onclick="approveStage('${esc(s.sid)}', this)">Погоджую кошторис</button>`}` : ""}
     </div>`).join("")}
 
-    ${res.owner ? `<div class="card"><h2>Запросити іншого майстра на цей об’єкт</h2>
-      <p class="muted" style="margin:0">Оберіть, кого запрошуєте, і надішліть йому посилання. Він додасть свої роботи й фото сюди ж — уся історія ремонту буде в одному місці.</p>
-      <div class="chips">${ROLES.map(r => `<button type="button" class="chip ${r === role ? "on" : ""}" onclick="pickRole(this)" data-r="${esc(r)}">${r}</button>`).join("")}</div>
-      <button type="button" class="btn p" id="invBtn" onclick="invite()">Запросити свого майстра: ${esc(role)}</button>
-      <div id="invOut" class="muted" style="margin-top:.5rem;word-break:break-all"></div>
-      <p class="muted" style="margin:.75rem 0 .25rem">Немає свого майстра? Підберемо перевіреного:</p>
-      <a class="btn s" id="findBtn" href="${findLink()}" target="_blank" rel="noopener">🔎 Підібрати майстра через SA-MASTER</a>
+    ${res.owner ? `<div class="card" id="plan"><h2>План ремонту</h2>
+      <p class="muted" style="margin:0 0 .5rem">Етапи по черзі. Коли настає час наступного — запросіть свого майстра або попросіть нас підібрати перевіреного. Можна запросити кількох і порівняти кошториси.</p>
+      ${planHtml(res)}
     </div>` : ""}
     <p class="muted" style="text-align:center">Складено в et.app · sa-master.pro</p>`;
 }
 
-/* Друга дорога: підбір перевіреного майстра через бот (t.me/…?start=find_<id>_<номер професії>) */
-function findLink(){ return `https://t.me/sa_master_pro_bot?start=find_${ID}_${Math.max(0, ROLES.indexOf(role))}`; }
-/* Вибір професії без перезавантаження сторінки (і без конфлікту з атрибутом role у кнопок) */
-function pickRole(btn){
-  role = btn.dataset.r;
-  document.querySelectorAll(".chips .chip").forEach(b => b.classList.toggle("on", b === btn));
-  const ib = document.getElementById("invBtn"); if(ib) ib.textContent = `Запросити свого майстра: ${role}`;
-  const fb = document.getElementById("findBtn"); if(fb) fb.href = findLink();
-  const out = document.getElementById("invOut"); if(out) out.innerHTML = "";
+/* «План ремонту»: веде клієнта по етапах у порядку робіт */
+let LAST = null, openStep = -1;
+function planHtml(res){ LAST = res; return `<div id="planRows">${planRows(res)}</div>`; }
+function planRows(res){
+  const m = (res.data || {}).master || {}, mine = m.roles || [];
+  const st = res.stages || [], inv = res.invites || [];
+  const PLAN = ROLES.map(r => {
+    const people = st.filter(s => s.role === r);
+    const waiting = inv.filter(i => i.role === r && !i.joined).length;
+    const chosen = people.find(s => s.estimate && s.estimate.approvedAt);
+    let state = "", text = "";
+    if(mine.includes(r)) state = "ok", text = `Ваш майстер${m.name ? `: ${m.name}` : ""}`;
+    else if(chosen) state = "ok", text = `Обрано: ${chosen.name || "майстер"}`;
+    else if(people.length) state = "ok", text = people.length > 1 ? `Майстрів: ${people.length} — порівняйте кошториси вище` : `Працює: ${people[0].name || "майстер"}`;
+    if(waiting) text += `${text ? " · " : ""}⏳ запрошення надіслано${waiting > 1 ? ` (${waiting})` : ""}, чекаємо майстра`, state = state || "wait";
+    return { r, state, text };
+  });
+  const next = PLAN.findIndex(x => !x.state && x.r !== "Інше");
+  if(openStep < 0) openStep = next;
+  return PLAN.map((x, i) => `<div class="step ${x.state}${i === next ? " next" : ""}">
+      <div class="n">${x.state === "ok" ? "✓" : i + 1}</div>
+      <div class="b"><div class="t">${esc(x.r === "Інше" ? "Інший майстер" : x.r)}</div>
+        <div class="st">${i === next ? "<b style='color:var(--p)'>Наступний крок</b>" + (x.text ? " · " : "") : ""}${esc(x.text)}</div>
+        ${i === openStep ? `<div class="acts">
+          <button type="button" class="btn p" onclick="invite(${i})">👤 Запросити свого майстра</button>
+          <a class="btn s" href="${findLink(i)}" target="_blank" rel="noopener">🔎 Підібрати через SA-MASTER</a>
+          <div id="invOut" class="muted" style="word-break:break-all"></div></div>`
+        : `<button type="button" class="lnk" onclick="openStepAt(${i})">${x.state ? "+ Ще одного майстра" : "+ Додати майстра"}</button>`}
+      </div></div>`).join("");
 }
+function openStepAt(i){ openStep = i; document.getElementById("planRows").innerHTML = planRows(LAST); }
+/* Друга дорога: підбір перевіреного майстра через бот (t.me/…?start=find_<id>_<номер професії>) */
+function findLink(i){ return `https://t.me/sa_master_pro_bot?start=find_${ID}_${i}`; }
 async function approveStage(sid, btn){
   if(!confirm("Погодити кошторис цього майстра?")) return;
   btn.disabled = true;
@@ -153,7 +184,8 @@ async function approveStage(sid, btn){
     load();
   }catch(e){ btn.disabled = false; alert(e.message || "Не вдалося погодити — спробуйте ще раз"); }
 }
-async function invite(){
+async function invite(i){
+  const role = ROLES[i] || "Інше";
   const out = document.getElementById("invOut");
   try{
     const r = await fetch(`${API}/pass/${ID}/invite`, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ k: KEY, role }) });
@@ -162,7 +194,8 @@ async function invite(){
     const link = /\.pages\.dev$/.test(location.hostname) ? b.link.replace("https://sa-master.pro", location.origin) : b.link;
     const text = `Запрошую додати ваш етап робіт (${role}) у Паспорт мого об'єкта. Відкрийте посилання та увійдіть через Telegram:`;
     if(navigator.share){ try{ await navigator.share({ title:"Паспорт об'єкта", text, url: link }); }catch(e){} }
-    out.innerHTML = `<a class="btn s" style="margin:.25rem 0" href="https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}" target="_blank" rel="noopener">Надіслати в Telegram</a>${esc(link)}`;
+    LAST.invites = (LAST.invites || []).concat({ role, joined:false });
+    out.innerHTML = `✓ Запрошення створено. Якщо не надіслали — ось кнопка:<a class="btn s" style="margin:.25rem 0" href="https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}" target="_blank" rel="noopener">Надіслати в Telegram</a>${esc(link)}`;
   }catch(e){ out.textContent = e.message; }
 }
 load();
