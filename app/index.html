@@ -5766,11 +5766,22 @@ const CLOUD_HASH_KEY = "sacloud_hash";
 /* Акаунт: вхід поштою (код) або через Telegram. Сесія лежить поза sa_*, тому не синхронізується. */
 /* Тестова збірка: без входу й хмари, дані лише в цьому браузері */
 const ET_TEST_BUILD = false;
-const CLOUD_DEFAULT_SERVER = "https://sa-master-api.c6hht469s9.workers.dev";
+/* Етап 1: на тестовій копії сайту (*.pages.dev) працюємо з тестовим API, щоб не чіпати бойові дані. */
+const CLOUD_DEFAULT_SERVER = /\.pages\.dev$/.test(location.hostname)
+  ? "https://sa-master-api-preview.c6hht469s9.workers.dev"
+  : "https://sa-master-api.c6hht469s9.workers.dev";
 const CLOUD_SESSION_KEY = "sacloud_session";
 const CLOUD_SKIP_KEY = "sacloud_skip";
 /* Юзернейм Telegram-бота (без @) для кнопки «Увійти через Telegram». Порожньо — кнопку не показуємо. */
-const TG_LOGIN_BOT = "";
+/* Етап 1: увімкнено. Потрібно: BotFather → /setdomain → sa-master.pro і секрет BOT_TOKEN у sa-master-api. */
+const TG_LOGIN_BOT = "sa_master_pro_bot";
+/* Етап 1: et.app відкрито як Mini App з бота — Telegram додає підписані дані входу в #tgWebAppData=… */
+const TG_WEBAPP_INIT = (() => {
+  try{
+    const m = location.hash.match(/[#&]tgWebAppData=([^&]*)/);
+    return m ? decodeURIComponent(m[1]) : ((window.Telegram && Telegram.WebApp && Telegram.WebApp.initData) || "");
+  }catch(e){ return ""; }
+})();
 
 function cloudHash(data){
   const text = JSON.stringify(Object.keys(data).sort().map(key => [key, data[key]]));
@@ -6402,6 +6413,18 @@ async function authTelegram(user){
     await authComplete(body);
   }catch(e){
     authError("Немає зв’язку — перевірте інтернет");
+  }
+}
+
+/* Етап 1: тихий вхід у Mini App. Не вийшло — показуємо звичайний екран входу (пошта працює як раніше). */
+async function authTelegramWebApp(){
+  try{
+    const { status, body } = await authPost("/auth/telegram-webapp", { initData: TG_WEBAPP_INIT, invite: authInvite });
+    if(status === 200){ await authComplete(body); return; }
+    openAuthScreen();
+    authError(body.needInvite ? "Ви ще не маєте акаунта. Введіть код запрошення або дочекайтеся підтвердження майстра в боті." : (body.error || "Не вдалося увійти через Telegram"));
+  }catch(e){
+    openAuthScreen();
   }
 }
 
@@ -26376,7 +26399,7 @@ render();
 importRequestFromTelegramLink();
 setTimeout(() => {
   if(ET_TEST_BUILD && !projects.length) openTestWelcome();
-  else if(authNeeded()) openAuthScreen();
+  else if(authNeeded()){ if(TG_WEBAPP_INIT) authTelegramWebApp(); else openAuthScreen(); } /* Етап 1: Mini App → вхід без кнопок */
   else if(shouldShowOnboarding()) openOnboarding();
 }, 300);
 
