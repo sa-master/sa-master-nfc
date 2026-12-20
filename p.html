@@ -42,7 +42,7 @@ h1{font-family:"Russo One",sans-serif;font-weight:400;font-size:1.625rem;line-he
 </head>
 <body>
 <div class="wrap" id="app"><div class="err">Завантаження…</div></div>
-<div class="foot"><a class="btn p" href="https://t.me/sa_master_pro_bot?start=client" target="_blank" rel="noopener">🛠 Замовити сервіс / обслуговування</a></div>
+<div class="foot"><a class="btn p" id="svcBtn" href="https://t.me/sa_master_pro_bot?start=client" target="_blank" rel="noopener">🛠 Замовити сервіс / обслуговування</a></div>
 <script>
 const API = /\.pages\.dev$/.test(location.hostname)
   ? "https://sa-master-api-preview.c6hht469s9.workers.dev"
@@ -54,6 +54,8 @@ const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&am
 const fdate = d => (d ? new Date(d).toLocaleDateString("uk-UA") : "");
 const photo = id => `${API}/f/${encodeURIComponent(id)}`;
 let role = ROLES[0];
+/* «Замовити сервіс»: бот одразу знає, з якого об'єкта клієнт (t.me/…?start=svc_<id>) */
+if(/^[A-Za-z0-9]{6,20}$/.test(ID)) document.getElementById("svcBtn").href = `https://t.me/sa_master_pro_bot?start=svc_${ID}`;
 
 async function load(){
   const app = document.getElementById("app");
