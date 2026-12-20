@@ -7,7 +7,7 @@
 <title>Паспорт об'єкта — SA-MASTER</title>
 <link rel="icon" href="/logo.png">
 <style>
-/* Етап 4: публічна сторінка «Паспорт об'єкта» (під NFC-мітку / QR). Дані — з sa-master-api /pass/<id>. */
+/* Етап 4: публічна сторінка «Паспорт об'єкта» (посилання для клієнта). Дані — з sa-master-api /pass/<id>. */
 @font-face{font-family:"Russo One";src:url(/fonts/russo-one.woff2) format("woff2");font-display:swap}
 :root{--bg:#f2f3f7;--card:#fff;--t:#1c1c1e;--tm:#6b7178;--p:#1F6BF2;--ok:#1f9d55;--bad:#d64545;--br:rgba(120,120,128,.18)}
 @media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#1a1d23;--t:#f2f3f5;--tm:#9aa1ab;--br:rgba(255,255,255,.08)}}
@@ -57,7 +57,7 @@ let role = ROLES[0];
 
 async function load(){
   const app = document.getElementById("app");
-  if(!/^[A-Za-z0-9]{6,20}$/.test(ID)){ app.innerHTML = `<div class="err">Посилання неповне. Відкрийте його з NFC-мітки або QR-коду ще раз.</div>`; return; }
+  if(!/^[A-Za-z0-9]{6,20}$/.test(ID)){ app.innerHTML = `<div class="err">Посилання неповне. Попросіть майстра надіслати його ще раз.</div>`; return; }
   let res;
   try{
     const r = await fetch(`${API}/pass/${ID}${KEY ? `?k=${encodeURIComponent(KEY)}` : ""}`, { cache:"no-store" });
@@ -80,7 +80,6 @@ async function load(){
     </div>` : ""}
 
     ${(res.estimates || []).length ? `<div class="card"><h2>Фінальний кошторис</h2>
-      <p class="muted" style="margin:0 0 .75rem">Бачите лише ви як власник: за посиланням з NFC-мітки кошторису не видно.</p>
       ${res.estimates.map(e => `<a class="btn s" style="margin-top:.5rem" href="${esc(e.url)}" target="_blank" rel="noopener">📄 ${esc(e.label || "Кошторис")}${e.total ? ` · ${Number(e.total).toLocaleString("uk-UA")} грн` : ""}</a>`).join("")}
     </div>` : ""}
 

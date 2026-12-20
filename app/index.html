@@ -5096,7 +5096,7 @@ body:is(.etpw-master,.etpw-pro) :is([onclick^="openSupplierRates("],[onclick^="o
 
       <div class="actionSheetRow" onclick="openPassport()">
         <div class="actionSheetIcon"><svg class="ic" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h6M9 11h6M9 15h4"/></svg></div>
-        <div class="actionSheetText">Паспорт об’єкта (NFC / QR)</div>
+        <div class="actionSheetText">Паспорт об’єкта для клієнта</div>
       </div>
 
       <div class="actionSheetRow" id="actionNewStageRow" onclick="actionNewStage()">
@@ -26445,27 +26445,23 @@ function passRender(){
   const lab = { before: "До", after: "Після", hide: "Сховано" };
   el.innerHTML = `<div class="amSheet" role="dialog" aria-label="Паспорт об’єкта" style="max-height:88vh;overflow:auto">
     <div class="amHead"><b>Паспорт об’єкта</b><button type="button" class="amClose" onclick="document.getElementById('passSheet').classList.remove('open')" aria-label="Закрити">✕</button></div>
-    <div class="arrHint">Публічна сторінка для клієнта: обладнання, фото, акт випробувань. Ціни й закупівля туди не потрапляють.</div>
-    <div class="arrHint">Обладнання: <b>${d.equipment.length}</b> поз. · Фото: <b>${d.photos.length}</b> · Акт: <b>${d.act ? "є" : "немає"}</b> · Кошторис: <b>${passEstimates(p).length ? "є (бачить лише власник)" : "ще не надсилали"}</b></div>
+    <div class="arrHint">Сторінка для клієнта після робіт: фінальний кошторис, обладнання, фото, акт випробувань, ваш телефон і кнопка «Замовити сервіс». Закупівельні ціни й маржа туди не потрапляють.</div>
+    <div class="arrHint">Обладнання: <b>${d.equipment.length}</b> поз. · Фото: <b>${d.photos.length}</b> · Акт: <b>${d.act ? "є" : "немає"}</b> · Кошторис: <b>${passEstimates(p).length ? "є" : "ще не надсилали"}</b></div>
     ${imgs.length ? `<div class="arrHint">Натисніть фото, щоб змінити: До → Після → Сховано</div>
       <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:.375rem">${imgs.map(f => { const m = passPhotoMark(p, f); return `<button type="button" onclick="passTogglePhoto('${escapeHtml(f.id)}')" style="position:relative;aspect-ratio:1;border-radius:.625rem;overflow:hidden;background:var(--card);opacity:${m === "hide" ? ".35" : "1"}"><img src="${escapeHtml(cloudConfig().server)}/f/${escapeHtml(f.id)}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover"><span style="position:absolute;left:.25rem;bottom:.25rem;background:rgba(0,0,0,.6);color:#fff;font-size:.6875rem;font-weight:800;border-radius:.375rem;padding:.0625rem .3rem">${lab[m]}</span></button>`; }).join("")}</div>`
       : `<div class="arrHint">Фото ще немає. Додайте фото «до» і «після» — вони з’являться в Паспорті.</div>`}
     <button type="button" class="amItem" onclick="passAddPhotos()" style="justify-content:center"><span class="amIcon">${ic("camera")}</span><span class="amText"><b>Додати фото</b><small id="passUpInfo">з телефону, можна кілька</small></span></button>
     <button type="button" class="onbPrimary" onclick="passPublish()">${pub ? "Оновити Паспорт" : "Опублікувати Паспорт об’єкта"}</button>
-    ${pub ? `<div class="amItem" style="flex-direction:column;align-items:stretch;gap:.375rem">
-        <b style="font-size:.875rem">Посилання для NFC-мітки / QR</b>
-        <span style="font-size:.8125rem;word-break:break-all;color:var(--tm)">${escapeHtml(pub.url)}</span>
+    ${pub ? (() => { const link = pub.ownerUrl || pub.url; return `<div class="amItem" style="flex-direction:column;align-items:stretch;gap:.375rem">
+        <b style="font-size:.875rem">Посилання для клієнта</b>
+        <span style="font-size:.75rem;color:var(--tm)">Надішліть клієнту у Viber чи Telegram. Посилання постійне: після «Оновити Паспорт» воно не змінюється.</span>
+        <span style="font-size:.8125rem;word-break:break-all;color:var(--tm)">${escapeHtml(link)}</span>
         <div style="display:flex;gap:.5rem;flex-wrap:wrap">
-          <button type="button" class="chip" onclick="copyText('${escapeHtml(pub.url)}')">Копіювати</button>
-          <button type="button" class="chip" onclick="window.open('${escapeHtml(pub.url)}','_blank')">Відкрити</button>
-          ${"NDEFReader" in window ? `<button type="button" class="chip" onclick="passWriteNfc()">Записати на NFC</button>` : ""}
+          ${navigator.share ? `<button type="button" class="chip" onclick="navigator.share({title:'Паспорт об’єкта',url:'${escapeHtml(link)}'}).catch(()=>{})">Надіслати</button>` : ""}
+          <button type="button" class="chip" onclick="copyText('${escapeHtml(link)}')">Копіювати</button>
+          <button type="button" class="chip" onclick="window.open('${escapeHtml(link)}','_blank')">Відкрити</button>
         </div>
-      </div>
-      ${pub.ownerUrl ? `<div class="amItem" style="flex-direction:column;align-items:stretch;gap:.375rem">
-        <b style="font-size:.875rem">Посилання для власника</b>
-        <span style="font-size:.75rem;color:var(--tm)">Надішліть клієнту: з нього він зможе запросити плиточника, електрика тощо. На NFC-мітку не записуйте.</span>
-        <div style="display:flex;gap:.5rem"><button type="button" class="chip" onclick="copyText('${escapeHtml(pub.ownerUrl)}')">Копіювати</button></div>
-      </div>` : ""}` : ""}
+      </div>`; })() : ""}
   </div>`;
   requestAnimationFrame(() => el.classList.add("open"));
 }
@@ -26517,7 +26513,7 @@ async function passPublish(){
     const data = passBuild(p);
     if(data.act) data.act = await actShrinkForLink(data.act);
     const r = await fetch(`${cloudConfig().server}/pass`, { method:"POST", cache:"no-store",
-      headers:{ "Content-Type":"application/json", ...cloudAuthHeaders() }, body: JSON.stringify({ projectId: p.id, data, estimates: passEstimates(p) }) });
+      headers:{ "Content-Type":"application/json", ...cloudAuthHeaders() }, body: JSON.stringify({ projectId: p.id, data, estimates: passEstimates(p), newOwnerKey: !(p.passport && p.passport.ownerUrl) }) });
     const b = await r.json().catch(() => ({}));
     if(r.status === 402 && b.paywall){ etPaywall("passport"); return; }
     if(!r.ok){ toast(b.error || "Не вдалося опублікувати"); return; }
@@ -26634,7 +26630,7 @@ const ET_FEATURES = {
   importExcel:    { need:"expert", title:"Імпорт Excel",                  text:"Завантажуйте прайси та кошториси з Excel." },
   copyObject:     { need:"expert", title:"Копіювання об’єктів",           text:"Новий етап або об’єкт на основі наявного — без повторного введення." },
   journal:        { need:"expert", title:"Журнал дій",                    text:"Кожна зміна записується — будь-яку можна відмінити." },
-  passport:       { need:"pro",    title:"Паспорт об’єкта",               text:"Публічна сторінка для клієнта під NFC-мітку чи QR: обладнання, фото «До/Після», акт випробувань." }
+  passport:       { need:"pro",    title:"Паспорт об’єкта",               text:"Сторінка для клієнта після робіт: фінальний кошторис, обладнання, фото «До/Після», акт випробувань." }
 };
 const ET_PLAN_RANK = { master:0, pro:1, expert:2 };
 
