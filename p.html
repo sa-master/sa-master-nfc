@@ -95,7 +95,8 @@ async function load(){
   /* «Замовити сервіс» потрібен лише після завершення робіт — під час ремонту ховаємо */
   document.getElementById("svcFoot").hidden = !d.done;
   /* Якщо клієнт уже погодив кошторис одного майстра в професії — інші кошториси цієї професії «не обрано» */
-  const chosen = new Set((res.stages || []).filter(s => s.estimate && s.estimate.approvedAt).map(s => s.role));
+  const chosen = new Map((res.stages || []).filter(s => s.estimate && s.estimate.approvedAt).map(s => [s.role, s.name || "іншого майстра"]));
+  const lost = s => s.estimate && !s.estimate.approvedAt && chosen.has(s.role);  /* кошторис, який клієнт не обрав */
   document.title = `${d.title || "Паспорт об'єкта"} — SA-MASTER`;
   app.innerHTML = `
     <div class="brand"><img src="/logo.png" alt="">Паспорт об’єкта · SA-MASTER</div>
@@ -112,7 +113,8 @@ async function load(){
       <a class="btn ${e.approvedAt ? "s" : "p"}" style="height:auto;min-height:3.125rem;padding:.5rem 1rem;text-align:center" href="${esc(e.url)}" target="_blank" rel="noopener">📄 ${e.approvedAt ? "Переглянути" : "Переглянути й погодити"}: ${esc(e.label || "Кошторис")}${e.total ? ` · ${Math.round(Number(e.total)).toLocaleString("uk-UA")} грн` : ""}</a>`).join("")}
     </div>` : ""}
 
-    ${(d.equipment || []).length ? `<div class="card"><h2>Встановлене обладнання</h2>
+    ${(d.equipment || []).length ? `<div class="card"><h2>Що встановив ваш майстер${(m.roles || []).length ? ` (${esc(m.roles.join(", ").toLowerCase())})` : ""}</h2>
+      <p class="muted" style="margin:-.25rem 0 .5rem">Моделі й кількість — знадобляться для сервісу та гарантії.</p>
       ${d.equipment.map(x => `<div class="row"><span>${esc(x.name)}${x.brand && !String(x.name).includes(x.brand) ? ` <span class="muted">· ${esc(x.brand)}</span>` : ""}</span><span>${x.qty ? `${esc(x.qty)} ${esc(x.unit)}` : ""}</span></div>`).join("")}
     </div>` : ""}
 
@@ -131,14 +133,14 @@ async function load(){
       ${act.note ? `<p class="muted">${esc(act.note)}</p>` : ""}
     </div>` : ""}
 
-    ${(res.stages || []).map(s => `<div class="card"><h2>${esc(s.title)}</h2>
+    ${(res.stages || []).map(s => `<div class="card"${lost(s) ? ' style="opacity:.6"' : ""}><h2>${esc(s.title)}</h2>
       <div class="muted">${esc(s.role)}${s.name ? ` · ${esc(s.name)}` : ""} · ${fdate(s.at)}</div>
       ${s.note ? `<p style="margin:.5rem 0">${esc(s.note)}</p>` : ""}
       ${(s.photos || []).length ? gallery(s.photos.map(id => ({ id, c:"" }))) : ""}
       ${s.estimate ? `<div class="row" style="margin-top:.5rem"><span><b>Кошторис${s.estimate.total ? `: ${Math.round(s.estimate.total).toLocaleString("uk-UA")} грн` : ""}</b></span>
         ${s.estimate.file ? `<a href="${photo(s.estimate.file)}" target="_blank" rel="noopener">Відкрити</a>` : ""}</div>
         ${s.estimate.approvedAt ? `<div style="color:#16a34a;font-weight:800">✓ Погоджено ${fdate(s.estimate.approvedAt)}</div>`
-          : chosen.has(s.role) ? `<div class="muted" style="font-weight:800">Не обрано — ви погодили іншого майстра</div>`
+          : lost(s) ? `<div class="muted" style="font-weight:700">Цей кошторис не обрано — ви вже обрали іншого майстра: ${esc(chosen.get(s.role))}.</div>`
           : `<button type="button" class="btn p" style="margin-top:.5rem" onclick="approveStage('${esc(s.sid)}', this)">Погоджую кошторис</button>`}` : ""}
     </div>`).join("")}
 
