@@ -14242,6 +14242,7 @@ async function uploadQuoteForLink(project, pdfFile, xlsxFile){
   if(!result.id) throw new Error("server");
   project.quoteLinks[quoteMode] = result.id;
   saveProjects();
+  if(window.SMStats) SMStats.event("etapp-koshtorys-posylanniam");   /* лічильник активності */
   if(project.passport) setTimeout(() => passAutoPush(project.id), 300);   /* новий кошторис одразу видно в Паспорті */
   if(project.passStage) setTimeout(() => passStageLinkQuote(project, result.id), 300);   /* запрошений майстер: кошторис — у його етап чужого Паспорта */
   /* Посилання через сервер: у месенджері — картка з назвою й сумою, далі відкривається sa-master.pro/k.html */
@@ -26617,6 +26618,7 @@ async function passEnsure(p){
   if(!b.id || !b.ownerUrl) return null;
   p.passport = { id: b.id, url: b.url.replace("https://sa-master.pro", PASS_SITE), ownerUrl: b.ownerUrl.replace("https://sa-master.pro", PASS_SITE), at: new Date().toISOString() };
   saveProjects();
+  if(window.SMStats) SMStats.event("etapp-pasport-stvoreno");   /* лічильник активності */
   return p.passport.ownerUrl;
 }
 async function passAutoPush(id){
@@ -27029,5 +27031,7 @@ setTimeout(() => {
 
 </script>
 
+<!-- Лічильник активності (GoatCounter, без cookie, без параметрів адреси) -->
+<script src="/tools/shared/stats.js?v=20261221" defer></script>
 </body>
 </html>
