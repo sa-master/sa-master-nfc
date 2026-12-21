@@ -73,7 +73,7 @@ async function load(){
     const r = await fetch(`${API}/stats?period=${PERIOD}`, { headers:{ "X-Key": KEY }, cache:"no-store" });
     const d = await r.json().catch(() => ({}));
     if(r.status === 403){ localStorage.removeItem("sa_stats_key"); return askKey("Ключ не підійшов."); }
-    if(!r.ok) throw new Error(d.error || "Не вдалося завантажити статистику.");
+    if(!r.ok) throw new Error((d.error || "Не вдалося завантажити статистику.") + (d.detail ? ` (${d.detail})` : ""));
     $("msg").hidden = true; $("body").hidden = false; $("body").classList.remove("load");
     for(const k of ["approved","sentLink","passCreated","passOpened","masters"]) $(k).textContent = fmt(d[k]);
     $("week").hidden = !(PERIOD !== "week" && d.approvedWeek > 0); $("week").textContent = `+${fmt(d.approvedWeek)} за тиждень`;
