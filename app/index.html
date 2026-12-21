@@ -3343,6 +3343,13 @@ body.positionDragging{
 .onbBar span.on{background:var(--p)}
 .onbBrand{display:flex;flex-direction:column;align-items:center;gap:.625rem;text-align:center}
 .authTg{display:flex;justify-content:center;min-height:2.75rem}
+/* 2026-12-21: вхід через бота — головна кнопка замість віджета oauth.telegram.org */
+.authTgWrap{display:flex;flex-direction:column;gap:.5rem}
+.authTgBot{display:flex;align-items:center;justify-content:center;gap:.5rem;height:3.25rem;border-radius:1rem;background:#2AABEE;color:#fff;font-size:1rem;font-weight:750;text-decoration:none;box-shadow:0 .375rem 1rem rgba(42,171,238,.3)}
+.authTgBot svg{width:1.375rem;height:1.375rem}
+.authTgStatus{font-size:.8125rem;line-height:1.35;color:var(--ts);text-align:center;padding:.25rem .5rem}
+.authTgStatus b{color:var(--t)}
+.authTgAlt{font-size:.75rem!important;opacity:.8}
 .authOr{display:flex;align-items:center;gap:.75rem;color:var(--tm);font-size:.8125rem;font-weight:650}
 .authOr::before,.authOr::after{content:"";flex:1;height:1px;background:rgba(120,120,128,.25)}
 .authError{padding:.625rem .875rem;border-radius:.75rem;background:rgba(255,59,48,.1);color:var(--red);font-size:.875rem;font-weight:650}
@@ -6369,7 +6376,12 @@ function renderAuthScreen(){
       <h1 class="onbTitle">${link ? "Ще один спосіб входу" : "Вхід"}</h1>
       <p class="onbText" style="margin-top:.5rem">${link ? "Прив’яжіть, щоб заходити в той самий акаунт і так, і так." : "Один акаунт — ті самі об’єкти на телефоні й комп’ютері. Без паролів."}</p>
     </div>
-    ${showTg ? `<div id="tgLoginBox" class="authTg"></div>${showEmail ? `<div class="authOr"><span>або поштою</span></div>` : ""}` : ""}
+    ${showTg ? `<div class="authTgWrap">
+        <a id="tgBotBtn" class="authTgBot" href="https://t.me/${TG_LOGIN_BOT}" target="_blank" rel="noopener" onclick="return authTgBotClick(event)"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.9 4.3 18.8 19c-.2 1-.8 1.3-1.7.8l-4.6-3.4-2.2 2.1c-.2.2-.5.5-1 .5l.4-4.7 8.5-7.7c.4-.3-.1-.5-.6-.2L7.1 13 2.6 11.6c-1-.3-1-1 .2-1.5L20.6 3.2c.8-.3 1.6.2 1.3 1.1Z"/></svg>Увійти через Telegram</a>
+        <div id="tgBotStatus" class="authTgStatus hidden"></div>
+        <button type="button" class="onbLink authTgAlt" onclick="authShowTgWidget(this)">Інший спосіб: через сайт Telegram</button>
+        <div id="tgLoginBox" class="authTg hidden"></div>
+      </div>${showEmail ? `<div class="authOr"><span>або поштою</span></div>` : ""}` : ""}
     ${showEmail ? emailBlock : ""}
     ${!link && showEmail ? `<div class="onbCard" ${authInvite || authNeedInvite ? "" : 'style="display:none"'} id="authInviteBox">
         <label>Промокод (необов’язково)<input id="authInviteInput" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="Напр. PRO-7K2D" value="${escapeHtml(authInvite)}" oninput="authInvite=this.value.trim().toUpperCase()"></label>
@@ -6381,8 +6393,17 @@ function renderAuthScreen(){
     ${link ? "" : `<span class="onbNote">Реєстрація безкоштовна. Якщо ви вже маєте акаунт — просто увійдіть поштою або через Telegram.</span>`}
   </div>`;
 
-  if(showTg){
-    const box = document.getElementById("tgLoginBox");
+  if(showTg) authTgBotPrepare();
+  setTimeout(() => document.getElementById(authStep === "email" ? "authEmailInput" : "authCodeInput")?.focus(), 80);
+}
+
+/* Старий віджет oauth.telegram.org — лише за окремою кнопкою (на iPhone часто «Server error») */
+function authShowTgWidget(btn){
+  const box = document.getElementById("tgLoginBox");
+  if(!box || box.childElementCount) return;
+  btn?.remove();
+  box.classList.remove("hidden");
+  {
     const script = document.createElement("script");
     script.async = true;
     script.src = "https://telegram.org/js/telegram-widget.js?22";
@@ -6393,7 +6414,110 @@ function renderAuthScreen(){
     script.setAttribute("data-onauth", "authTelegram(user)");
     box.appendChild(script);
   }
-  setTimeout(() => document.getElementById(authStep === "email" ? "authEmailInput" : "authCodeInput")?.focus(), 80);
+}
+
+/* ==== 2026-12-21: вхід через бота @sa_master_pro_bot ====
+   1) заздалегідь беремо одноразовий запит (POST /auth/tg-bot/start) — щоб посилання відкрилось одразу по натиску;
+   2) майстер підтверджує в боті «✅ Так, увійти»;
+   3) ця сторінка кожні 2 с питає /auth/tg-bot/poll і входить сама (або посилання з бота #tg_auth=<token>).
+   Запит тримаємо в sacloud_tglogin (службовий ключ, не синхронізується), діє 10 хв. */
+const TG_BOT_LOGIN_KEY = "sacloud_tglogin";
+let authTgTimer = null, authTgPolling = false;
+function authTgSaved(){
+  try{
+    const s = JSON.parse(localStorage.getItem(TG_BOT_LOGIN_KEY) || "null");
+    return s && s.state && Date.now() - Number(s.at || 0) < 9.5 * 60 * 1000 ? s : null;
+  }catch(e){ return null; }
+}
+function authTgStatus(html){
+  const box = document.getElementById("tgBotStatus");
+  if(box){ box.innerHTML = html || ""; box.classList.toggle("hidden", !html); }
+}
+async function authTgBotPrepare(force){
+  const btn = document.getElementById("tgBotBtn");
+  let saved = force ? null : authTgSaved();
+  if(saved && saved.mode !== authMode) saved = null;
+  if(!saved){
+    try{
+      const { status, body } = await authPost("/auth/tg-bot/start", {});
+      if(status !== 200 || !body.state) return null;
+      saved = { state: body.state, url: body.url, at: Date.now(), mode: authMode, opened: false };
+      localStorage.setItem(TG_BOT_LOGIN_KEY, JSON.stringify(saved));
+    }catch(e){ return null; }
+  }
+  if(btn){ btn.href = saved.url; btn.dataset.ready = "1"; }
+  if(saved.opened){ authTgWaiting(); authTgPollStart(); }
+  return saved;
+}
+function authTgWaiting(){
+  authTgStatus("Чекаємо підтвердження в Telegram…<br>Натисніть у боті <b>«✅ Так, увійти»</b> і поверніться сюди.");
+}
+function authTgBotClick(event){
+  const btn = document.getElementById("tgBotBtn");
+  authError("");
+  const mark = () => { const s = authTgSaved(); if(s){ s.opened = true; localStorage.setItem(TG_BOT_LOGIN_KEY, JSON.stringify(s)); } authTgWaiting(); authTgPollStart(); };
+  if(btn && btn.dataset.ready === "1"){ mark(); return true; }   /* посилання вже готове — відкривається звичайним переходом */
+  event.preventDefault();
+  authTgStatus("Готуємо вхід…");
+  authTgBotPrepare(true).then(s => {
+    if(!s){ authTgStatus(""); authError("Немає зв’язку — перевірте інтернет і спробуйте ще раз"); return; }
+    mark();
+    location.href = s.url;
+  });
+  return false;
+}
+function authTgPollStart(){
+  clearTimeout(authTgTimer);
+  authTgTimer = setTimeout(authTgPoll, 2000);
+}
+async function authTgPoll(){
+  clearTimeout(authTgTimer);
+  const saved = authTgSaved();
+  const screenOpen = document.getElementById("authScreen")?.classList.contains("open");
+  if(!saved || !saved.opened || !screenOpen){
+    if(saved === null && screenOpen && document.getElementById("tgBotStatus")?.innerHTML){ authTgStatus(""); authError("Час на вхід минув — натисніть «Увійти через Telegram» ще раз"); try{ localStorage.removeItem(TG_BOT_LOGIN_KEY); }catch(e){} authTgBotPrepare(true); }
+    return;
+  }
+  if(authTgPolling) return;
+  authTgPolling = true;
+  try{
+    const { status, body } = await authPost("/auth/tg-bot/poll", { state: saved.state, invite: authInvite });
+    if(status === 200 && body.pending){ authTgPollStart(); return; }
+    try{ localStorage.removeItem(TG_BOT_LOGIN_KEY); }catch(e){}
+    authTgStatus("");
+    if(status === 200){ await authComplete(body); return; }
+    if(body.needInvite && !authNeedInvite){ authNeedInvite = true; renderAuthScreen(); }
+    authError(body.error || "Не вдалося увійти через Telegram");
+    if(body.expired) authTgBotPrepare(true);
+  }catch(e){
+    authTgPollStart();   /* немає зв’язку — пробуємо ще */
+  }finally{
+    authTgPolling = false;
+  }
+}
+/* Повернулися з Telegram — перевіряємо одразу, не чекаючи 2 с */
+document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible" && authTgSaved()?.opened) authTgPoll(); });
+window.addEventListener("pageshow", () => { if(authTgSaved()?.opened) authTgPoll(); });
+
+/* Посилання з бота: sa-master.pro/app/#tg_auth=<token> — вхід в один дотик */
+function authTgHashToken(){
+  const m = /(?:^#|&)tg_auth=([0-9a-f]{32,64})/i.exec(location.hash || "");
+  if(!m) return "";
+  try{ history.replaceState(null, "", location.pathname + location.search); }catch(e){}
+  return m[1].toLowerCase();
+}
+async function authTgClaim(token){
+  if(cloudSession()){ toast("Ви вже увійшли ✓"); return; }
+  authMode = "login";
+  try{
+    const { status, body } = await authPost("/auth/tg-bot/claim", { token, invite: authInvite });
+    if(status === 200){ try{ localStorage.removeItem(TG_BOT_LOGIN_KEY); }catch(e){} await authComplete(body); return; }
+    openAuthScreen();
+    authError(body.error || "Не вдалося увійти через Telegram");
+  }catch(e){
+    openAuthScreen();
+    authError("Немає зв’язку — перевірте інтернет");
+  }
 }
 
 async function authSendCode(again){
@@ -26577,9 +26701,84 @@ function passRender(){
           <button type="button" class="chip" onclick="copyText('${escapeHtml(link)}')">Копіювати</button>
           <button type="button" class="chip" onclick="window.open('${escapeHtml(link)}','_blank')">Відкрити</button>
         </div>
+      </div>
+      <div class="amItem" style="flex-direction:column;align-items:stretch;gap:.5rem">
+        <b style="font-size:.875rem">QR-код для наклейки</b>
+        <span style="font-size:.75rem;color:var(--tm)">Роздрукуйте й наклейте на колекторну шафу чи щиток. Камера телефона відкриє Паспорт — без кошторису й цін (це загальне посилання, не клієнтське).</span>
+        <img id="passQrImg" alt="QR-код Паспорта" style="width:11rem;height:11rem;align-self:center;background:#fff;border-radius:.75rem;padding:.25rem;image-rendering:pixelated">
+        <button type="button" class="chip" style="align-self:center" onclick="passQrDownload()">Завантажити QR (PNG)</button>
       </div>`; })() : ""}
   </div>`;
   requestAnimationFrame(() => el.classList.add("open"));
+  if(pub) passQrFill(pub.url);
+}
+
+/* ==== 2026-12-21: QR-код Паспорта (для iPhone замість NFC) ====
+   Лише загальне посилання p.html?id=… — БЕЗ &k= (ключ клієнта), тому з наклейки не видно кошторису.
+   Бібліотека qrcode-generator (MIT) лежить на нашому сайті: /app/vendor/qrcode.min.js, вантажиться лише тут. */
+let passQrLib = null;
+function passQrLoad(){
+  if(window.qrcode) return Promise.resolve(window.qrcode);
+  if(!passQrLib) passQrLib = new Promise((res, rej) => {
+    const s = document.createElement("script");
+    s.src = "/app/vendor/qrcode.min.js?v=1";
+    s.onload = () => window.qrcode ? res(window.qrcode) : rej(new Error("qr"));
+    s.onerror = () => { passQrLib = null; rej(new Error("qr")); };
+    document.head.appendChild(s);
+  });
+  return passQrLib;
+}
+function passQrPublicUrl(url){
+  try{ const u = new URL(url); u.searchParams.delete("k"); return u.toString(); }catch(e){ return String(url || "").replace(/[?&]k=[^&#]*/g, ""); }
+}
+/* Картинка для друку: QR + підпис, 1024 px завширшки */
+async function passQrCanvas(url, title){
+  const qrcode = await passQrLoad();
+  const qr = qrcode(0, "M");
+  qr.addData(passQrPublicUrl(url));
+  qr.make();
+  const n = qr.getModuleCount(), quiet = 4, W = 1024;
+  const cell = Math.floor(W / (n + quiet * 2));
+  const side = cell * (n + quiet * 2), cap = title ? 150 : 0;
+  const c = document.createElement("canvas");
+  c.width = side; c.height = side + cap;
+  const x = c.getContext("2d");
+  x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
+  x.fillStyle = "#000";
+  for(let r = 0; r < n; r++) for(let col = 0; col < n; col++) if(qr.isDark(r, col)) x.fillRect((col + quiet) * cell, (r + quiet) * cell, cell, cell);
+  if(title){
+    x.textAlign = "center"; x.fillStyle = "#0A0F1A";
+    x.font = "800 52px -apple-system, Segoe UI, Roboto, sans-serif";
+    x.fillText("Паспорт об’єкта", side / 2, side + 40);
+    x.font = "500 36px -apple-system, Segoe UI, Roboto, sans-serif"; x.fillStyle = "#3A3F47";
+    x.fillText(String(title).slice(0, 40), side / 2, side + 100);
+  }
+  return c;
+}
+async function passQrFill(url){
+  try{
+    const c = await passQrCanvas(url, "");
+    const img = document.getElementById("passQrImg");
+    if(img) img.src = c.toDataURL("image/png");
+  }catch(e){ const img = document.getElementById("passQrImg"); if(img) img.alt = "QR не завантажився — перевірте інтернет"; }
+}
+async function passQrDownload(){
+  const p = passProject(); if(!p || !p.passport) return;
+  try{
+    const c = await passQrCanvas(p.passport.url, p.title || "sa-master.pro");
+    const blob = await new Promise(res => c.toBlob(res, "image/png"));
+    const name = `pasport-qr-${String(p.passport.id || "").slice(0, 12)}.png`;
+    const file = new File([blob], name, { type:"image/png" });
+    /* iPhone: «Поділитися» → «Зберегти зображення» кладе QR у Фото. Інакше — звичайне завантаження файлу. */
+    if(navigator.canShare && navigator.canShare({ files:[file] })){
+      try{ await navigator.share({ files:[file], title:"QR Паспорта об’єкта" }); return; }catch(e){ if(e && e.name === "AbortError") return; }
+    }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast("QR збережено");
+  }catch(e){ toast("Не вдалося створити QR — перевірте інтернет"); }
 }
 /* Фото прямо з вікна Паспорта (працює й для завершеного об'єкта): ті самі хмарні файли /f, що й «Проєкт і фото». */
 function passAddPhotos(){
@@ -26860,7 +27059,7 @@ setTimeout(() => { if(PASS_INVITE) passInviteOpen(); }, 2200);
    Відкат: ENABLE_PAYWALL = "false" (миттєво) або видалити цей блок. Ключі localStorage не змінюються. */
 const PLAN_PERMISSIONS = { /* копія конфігу з sa-master-api/eco.js — міняти обидва разом */
   master: { maxActiveProjects: 2, currencies: ["UAH"], forceMadeWith: true, maxHydroActs: 1, maxTeam: 0,
-    cloud: false, archive: false, logo: false, iban: false, stock: false, procurement: false, supplier: false,
+    cloud: true /* 2026-12-21: хмара і на Free (як у sa-master-api/eco.js); було false */, archive: false, logo: false, iban: false, stock: false, procurement: false, supplier: false,
     brandRates: false, purchaseMargin: false, bestPrice: false, importExcel: false, copyObject: false, journal: false, passport: true /* 2026-12-21: Паспорт доступний і на Free — це «вау» для клієнта; було false */ },
   pro: { maxActiveProjects: null, currencies: ["UAH"], forceMadeWith: false, maxHydroActs: null, maxTeam: 2,
     cloud: true, archive: true, logo: true, iban: true, stock: true, procurement: false, supplier: false,
@@ -26877,7 +27076,7 @@ const ET_FEATURES = {
   logo:           { need:"pro",    title:"Власний логотип",              text:"Ваш логотип у PDF, Excel і на сторінці кошторису для клієнта." },
   iban:           { need:"pro",    title:"Реквізити ФОП (IBAN)",         text:"Клієнт бачить реквізити для оплати прямо в кошторисі." },
   archive:        { need:"pro",    title:"Архів об’єктів",               text:"Завершені об’єкти — в архів, щоб не займали ліміт і не заважали." },
-  cloud:          { need:"pro",    title:"Хмарна синхронізація",         text:"Ті самі об’єкти на телефоні й комп’ютері + щоденні копії в хмарі." },
+  cloud:          { need:"master", title:"Хмарна синхронізація",         text:"Ті самі об’єкти на телефоні й комп’ютері + щоденні копії в хмарі." },
   stock:          { need:"pro",    title:"Склад",                        text:"«Що є на складі?» — залишки з об’єктів беруться в нові кошториси одним натиском." },
   team:           { need:"pro",    title:"Команда",                      text:"PRO — до 2 виконавців із посиланням для кожного. EXPERT — необмежена команда зі схемами %." },
   currency:       { need:"expert", title:"Ціни в EUR / USD",              text:"Кошторис у валюті та курси брендів від постачальників." },
@@ -27067,7 +27266,11 @@ importRequestFromTelegramLink();
 try{ importEstimateFromTools(); }catch(e){ console.error(e); }
 setTimeout(() => {
   if(ET_TEST_BUILD && !projects.length) openTestWelcome();
-  else if(authNeeded()){ if(TG_WEBAPP_INIT) authTelegramWebApp(); else openAuthScreen(); } /* Етап 1: Mini App → вхід без кнопок */
+  else if(authNeeded()){
+    const tgToken = authTgHashToken();   /* 2026-12-21: посилання «Відкрити et.app» з бота */
+    if(tgToken) authTgClaim(tgToken);
+    else if(TG_WEBAPP_INIT) authTelegramWebApp(); else openAuthScreen();   /* Етап 1: Mini App → вхід без кнопок */
+  }
   else if(shouldShowOnboarding() && !passInvitePending()) openOnboarding();
 }, 300);
 
