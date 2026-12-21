@@ -1061,7 +1061,7 @@ function drawWall(k, exp, wall){
   out += `<rect x="0" y="${-W.height}" width="${W.length}" height="${W.height}" fill="${exp ? "#fff" : "rgba(255,255,255,.45)"}" stroke="#3A3F47" stroke-width="${1.5 * s}"/>`;
   out += `<path d="M-200 0H${W.length + 200}" stroke="#1C1C1E" stroke-width="${3 * s}"/>`;
   out += `<path d="M-200 0H${W.length + 200}" stroke="#9AA3AE" stroke-width="${16 * s}" stroke-opacity=".25" transform="translate(0 ${9 * s})"/>`;
-  out += label(8 * s, -8 * s, "±0.000", k, { anchor:"start", size:12, weight:850, color:"#1C1C1E" });
+  out += label(-12 * s, -8 * s, "±0.000", k, { anchor:"end", size:12, weight:850, color:"#1C1C1E" });
   out += label(W.length + 30 * s, 16 * s, "чистова підлога", k, { anchor:"end", size:10, color:"#5A616B" });
   out += dim(0, -W.height - 110, W.length, -W.height - 110, `${W.length}`, k, { color:"#3A3F47" });
   out += dim(W.length + 120, 0, W.length + 120, -W.height, `${W.height}`, k, { color:"#3A3F47" });
@@ -1073,8 +1073,27 @@ function drawWall(k, exp, wall){
     else out += `<path d="M${o.x0} ${-o.z1}L${(o.x0 + o.x1) / 2} 0L${o.x1} ${-o.z1}" fill="none" stroke="#3A3F47" stroke-width="${0.8 * s}" stroke-dasharray="${5 * s} ${4 * s}"/>`;
     out += label((o.x0 + o.x1) / 2, -o.z1 + 18 * s, o.win ? (o.d.full ? "Вікно в підлогу" : `Вікно · підв. ${o.z0}`) : "Двері", k, { size:10, color:"#5A616B" });
   }
-  /* прилади з плану й виводи з висотами (сині цифри — натиснути, щоб змінити) */
+  /* труби, що йдуть уздовж цієї стіни (у підлозі), і підйоми до виводів */
   const fl = wallFixtures(W);
+  const G = WGEO.get(W.id);
+  if(G){
+    const ZP = { cold:40, hot:110, heat_s:40, heat_r:110, sewer:0 }, order = ["sewer", "heat_r", "heat_s", "cold", "hot"];
+    const pr = pt => ({ t:(pt.x - G.p.x) * G.u.x + (pt.y - G.p.y) * G.u.y, d:(pt.x - G.p.x) * G.n.x + (pt.y - G.p.y) * G.n.y });
+    const labels = new Set();
+    proj.floor.pipes.slice().sort((a, b) => order.indexOf(a.system) - order.indexOf(b.system)).forEach(p => {
+      const col = SYS[p.system].color, sew = p.system === "sewer", z = sew ? p.diameter / 2 + 5 : ZP[p.system], sw = sew ? p.diameter : Math.max(pipeW(p.diameter), 3 * s);
+      for(let i = 1; i < p.points.length; i++){
+        const A = pr(p.points[i - 1]), B = pr(p.points[i]);
+        if(Math.abs(A.d - B.d) > 5) continue;                       /* лише паралельні стіні */
+        if(A.d < -60 || A.d > 600) continue;                         /* біля стіни, з боку кімнати */
+        const x0 = Math.max(0, Math.min(A.t, B.t)), x1 = Math.min(W.length, Math.max(A.t, B.t)); if(x1 - x0 < 20) continue;
+        out += `<path d="M${x0} ${-z}H${x1}" stroke="${col}" stroke-width="${sw}" stroke-linecap="round"${sew ? ` stroke-opacity=".8"` : ""}/>`;
+        const key = p.system + p.diameter;
+        if(!labels.has(key) && (x1 - x0) * k > 70){ labels.add(key); out += label((x0 + x1) / 2, -z - 14 * s, `${sysShort(p.system)} Ø${p.diameter}`, k, { size:10, color:col, weight:850 }); }
+      }
+    });
+  }
+  /* прилади з плану й виводи з висотами (сині цифри — натиснути, щоб змінити) */
   fl.forEach(({ f, x, wid, sys }, i) => {
     const d = fdef(f), sel = !exp && S.sel && S.sel.kind === "fix" && S.sel.id === f.id;
     const z0 = Math.max(0, d.z[0]), z1 = Math.max(z0 + 20, d.z[1]);
@@ -1089,6 +1108,12 @@ function drawWall(k, exp, wall){
       list.forEach((sy, j) => outs.push({ sy, x:x + (j - (list.length - 1) / 2) * 150, z:f.hW, key:"hW", planned:!sys.has(sy) }));
     }
     if(hasS && (sys.has("sewer") || !water.length)) outs.push({ sy:"sewer", x:x + (hasW ? 0 : 0), z:f.hS, key:"hS", planned:!sys.has("sewer") });
+    outs.forEach(o => {
+      if(o.planned || !G) return;
+      const col = SYS[o.sy].color, zf = o.sy === "sewer" ? 30 : ({ cold:40, hot:110, heat_s:40, heat_r:110 })[o.sy];
+      const sw = o.sy === "sewer" ? 50 : Math.max(pipeW(16), 3 * s);
+      if(o.z > zf) out += `<path d="M${x} ${-zf}H${o.x}V${-o.z}" fill="none" stroke="${col}" stroke-width="${sw}" stroke-linejoin="round"${o.sy === "sewer" ? ` stroke-opacity=".8"` : ""}/>`;
+    });
     outs.forEach(o => {
       const col = SYS[o.sy].color, r = o.sy === "sewer" ? 45 : 30;
       out += `<circle cx="${o.x}" cy="${-o.z}" r="${Math.max(r, 6 * s)}" fill="${o.planned ? "#fff" : col}" stroke="${col}" stroke-width="${2 * s}"/>${o.planned ? "" : `<circle cx="${o.x}" cy="${-o.z}" r="${Math.max(r * 0.4, 2.4 * s)}" fill="#fff"/>`}`;
