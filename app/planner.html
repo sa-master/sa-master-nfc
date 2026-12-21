@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#F2F4F7">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Проєкт / Схема — et.app</title>
+<link rel="icon" href="/app/icon-192.png">
+<!-- «Проєкт / Схема» — проєктувальник сантехніки й опалення для et.app. Логіка — planner.js, довідник брендів — planner-lib.json.
+     Окремо: чернетка в localStorage (sa_planner_draft). Усередині et.app (?embed=1): креслення зберігається в об'єкті (p.plumbPlan). -->
+<style>
+:root{
+  --p:#0A84FF; --pd:#0060C7; --t:#1C1C1E; --tm:#5A616B; --bg:#F2F4F7; --card:#FFFFFF; --br:rgba(16,24,40,.12);
+  --cold:#1E6FE8; --hot:#E5322D; --sewer:#7A828C; --red:#FF3B30; --green:#22A447;
+  --sat:env(safe-area-inset-top,0px); --sab:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--t);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Arial,sans-serif;
+  overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body{position:fixed;inset:0;display:flex;flex-direction:column}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:manipulation}
+input{font:inherit;-webkit-user-select:text;user-select:text}
+
+/* Верх */
+.top{padding:calc(var(--sat) + .375rem) .5rem .375rem;background:var(--card);border-bottom:1px solid var(--br);flex:0 0 auto;z-index:3}
+.tabsRow{display:flex;gap:.375rem;align-items:center}
+.tabs{flex:1 1 auto;display:flex;background:#E9EDF2;border-radius:.75rem;padding:.1875rem;gap:.1875rem}
+.tabs button{flex:1 1 0;min-height:2.75rem;border-radius:.5625rem;font-weight:750;font-size:.875rem;color:var(--tm);padding:0 .25rem;white-space:nowrap}
+.tb[hidden]{display:none}
+.tb.spec{padding:0 .625rem;gap:.25rem;font-weight:800;font-size:.8125rem;background:var(--p);color:#fff}
+.tabs button.on{background:var(--card);color:var(--t);box-shadow:0 1px 3px rgba(16,24,40,.12)}
+.tools{display:flex;gap:.25rem;margin-top:.375rem;align-items:center}
+.tb{min-width:2.75rem;height:2.75rem;border-radius:.75rem;display:flex;align-items:center;justify-content:center;background:#F2F4F7;flex:0 0 auto}
+.tb:disabled{opacity:.35}
+.tb svg{width:1.375rem;height:1.375rem}
+.tb.size{flex:1 1 auto;justify-content:flex-start;gap:.375rem;padding:0 .625rem;font-weight:750;font-size:.875rem;white-space:nowrap;overflow:hidden;min-width:0}
+.tb.size small{color:var(--tm);font-weight:600}
+.tb.danger{color:var(--red)}
+
+/* Полотно */
+.stage{position:relative;flex:1 1 auto;min-height:0;overflow:hidden;background:#FBFCFE}
+#cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+.zoom{position:absolute;right:.5rem;top:.5rem;display:flex;flex-direction:column;gap:.375rem;z-index:2}
+.zoom button{width:2.75rem;height:2.75rem;border-radius:.75rem;background:var(--card);box-shadow:0 1px 4px rgba(16,24,40,.18);font-size:1.375rem;font-weight:700;display:flex;align-items:center;justify-content:center}
+.hint{position:absolute;left:.5rem;top:.5rem;right:3.75rem;z-index:2;pointer-events:none}
+.hint span{display:inline-block;background:rgba(28,28,30,.82);color:#fff;font-size:.8125rem;font-weight:600;border-radius:.625rem;padding:.375rem .625rem;line-height:1.3}
+
+/* Низ */
+.bottom{flex:0 0 auto;background:var(--card);border-top:1px solid var(--br);padding:0 0 calc(var(--sab) + .25rem);z-index:3}
+.ctx{padding:.5rem .5rem 0;display:flex;gap:.375rem;align-items:center;min-height:3.25rem;overflow-x:auto;scrollbar-width:none;white-space:nowrap}
+.ctx::-webkit-scrollbar{display:none}
+.ctx>*{flex:0 0 auto}
+.ctx .lbl{font-size:.8125rem;font-weight:750;color:var(--tm);margin-right:.125rem}
+.chip{min-height:2.75rem;min-width:2.75rem;padding:0 .75rem;border-radius:.75rem;background:#F2F4F7;font-weight:750;font-size:.9375rem;display:inline-flex;align-items:center;justify-content:center;gap:.375rem}
+.chip.on{background:var(--t);color:#fff}
+.chip.cold.on{background:var(--cold)} .chip.hot.on{background:var(--hot)} .chip.sewer.on{background:var(--sewer)}
+.chip.p{background:var(--p);color:#fff}
+.chip.danger{color:var(--red)}
+.chip .dot{width:.75rem;height:.75rem;border-radius:50%}
+.num{display:inline-flex;align-items:center;gap:.25rem;background:#F2F4F7;border-radius:.75rem;padding:0 .5rem;min-height:2.75rem;font-weight:750}
+.num input{width:4.5rem;height:2.25rem;border:1px solid var(--br);border-radius:.5rem;text-align:center;font-weight:800;font-size:1rem;background:#fff;color:var(--t)}
+.pal{display:flex;gap:.375rem;overflow-x:auto;padding:.5rem;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.pal::-webkit-scrollbar{display:none}
+.pal button{flex:0 0 auto;width:4.25rem;min-height:3.75rem;border-radius:.875rem;background:#F2F4F7;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.125rem;font-size:.6875rem;font-weight:700;line-height:1.1;text-align:center;padding:.25rem}
+.pal button svg{width:1.625rem;height:1.625rem}
+.pal button.on{background:var(--t);color:#fff}
+.pal .sep{flex:0 0 1px;background:var(--br);margin:.25rem .125rem}
+.count{font-size:.8125rem;font-weight:700;color:var(--t);padding:0 .75rem .25rem;white-space:nowrap;overflow-x:auto;scrollbar-width:none}
+.count::-webkit-scrollbar{display:none}
+.count b{font-weight:850}
+.vsep{flex:0 0 1px;align-self:stretch;background:var(--br);margin:.25rem .125rem}
+.isoNote{font-size:.8125rem;font-weight:600;color:var(--tm);white-space:normal;align-self:center;line-height:1.3;max-width:16rem}
+.count .c{color:var(--cold)} .count .h{color:var(--hot)} .count .s{color:var(--sewer)}
+
+/* Вікно вводу */
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;align-items:flex-end;justify-content:center;z-index:10}
+.modal.open{display:flex}
+.sheet{background:var(--card);width:100%;max-width:32rem;border-radius:1.25rem 1.25rem 0 0;padding:1rem 1rem calc(var(--sab) + 1rem)}
+.sheet h3{margin:0 0 .75rem;font-size:1.0625rem}
+.sheet .row{display:flex;gap:.5rem;margin-bottom:.625rem}
+.sheet label{flex:1 1 0;display:flex;flex-direction:column;gap:.25rem;font-size:.8125rem;font-weight:700;color:var(--tm)}
+.sheet input{height:3rem;border:1px solid var(--br);border-radius:.75rem;padding:0 .75rem;font-size:1.125rem;font-weight:800;color:var(--t);background:#fff;width:100%}
+.sheet .acts{display:flex;gap:.5rem;margin-top:.5rem}
+.sheet .acts button{flex:1 1 0;height:3rem;border-radius:.875rem;font-weight:800;background:#F2F4F7}
+.sheet .acts button.p{background:var(--p);color:#fff}
+.sheet .acts button.danger{color:var(--red)}
+.sheet .acts button:disabled{opacity:.4}
+.sheet .acts.col{flex-direction:column}
+.sheet .acts.col button{flex:0 0 auto}
+.sheet{max-height:88vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.sheet .sub{font-size:.8125rem;font-weight:750;color:var(--tm);margin:.5rem 0 .25rem;line-height:1.35}
+.sheet .sub.warn{color:#B25000}
+.sheet .tgl{flex-direction:row;align-items:center;gap:.5rem;font-size:.9375rem;color:var(--t);margin:.25rem 0 .5rem;min-height:2.75rem}
+.sheet .tgl input{width:1.375rem;height:1.375rem}
+.brands{display:flex;gap:.375rem;overflow-x:auto;padding-bottom:.375rem;scrollbar-width:none}
+.brands .chip{flex:0 0 auto;font-size:.8125rem}
+.blist{border:1px solid var(--br);border-radius:.875rem;padding:.25rem .75rem;margin:.25rem 0}
+.bcat{font-size:.75rem;font-weight:800;color:var(--tm);text-transform:uppercase;letter-spacing:.03em;padding:.5rem 0 .125rem}
+.brow{display:flex;justify-content:space-between;gap:.75rem;padding:.375rem 0;border-top:1px solid var(--br);font-size:.875rem}
+.bcat+.brow{border-top:0}
+.brow small{display:block;color:var(--tm);font-size:.75rem}
+.brow b{white-space:nowrap}
+.toast{position:fixed;left:50%;bottom:calc(var(--sab) + 9.5rem);transform:translateX(-50%);background:rgba(28,28,30,.9);color:#fff;padding:.5rem .875rem;border-radius:.75rem;font-size:.875rem;font-weight:650;z-index:20;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
+.toast.show{opacity:1}
+
+@media (prefers-color-scheme: dark){
+  :root{--t:#F2F2F7;--tm:#A1A7B0;--bg:#000;--card:#1C1C1E;--br:rgba(255,255,255,.12)}
+  .tabs{background:#2C2C2E} .tabs button.on{background:#3A3A3C}
+  .tb,.chip,.num,.pal button,.sheet .acts button{background:#2C2C2E}
+  .chip.on,.pal button.on{background:#F2F2F7;color:#000}
+  .num input,.sheet input{background:#000;color:#fff}
+  .zoom button{background:#2C2C2E}
+  .stage{background:#FBFCFE}   /* креслення лишається світлим — як на папері */
+}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="tabsRow">
+    <button type="button" class="tb" id="closeBtn" onclick="P.close()" aria-label="Закрити" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <div class="tabs" role="tablist">
+      <button type="button" id="tabPlan" class="on" onclick="P.setTab('plan')">2D План</button>
+      <button type="button" id="tabIso" onclick="P.setTab('iso')">3D Ізометрія</button>
+      <button type="button" id="tabWall" onclick="P.setTab('wall')">Розгортки</button>
+    </div>
+  </div>
+  <div class="tools">
+    <button type="button" class="tb size" id="sizeBtn" onclick="P.openSize()" aria-label="Розміри полотна"></button>
+    <button type="button" class="tb" id="undoBtn" onclick="P.undo()" aria-label="Скасувати"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+    <button type="button" class="tb" id="redoBtn" onclick="P.redo()" aria-label="Повторити"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+    <button type="button" class="tb danger" onclick="P.clearTab()" aria-label="Очистити"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/></svg></button>
+    <button type="button" class="tb spec" onclick="P.openSpec()" aria-label="Специфікація та експорт"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2.5h8.5L19 7v14.5H6z"/><path d="M14 2.5V7h5"/><path d="M9 12h7M9 16h5"/></svg>Специф.</button>
+  </div>
+</div>
+
+<div class="stage" id="stage">
+  <svg id="cv" xmlns="http://www.w3.org/2000/svg"></svg>
+  <div class="hint" id="hint"></div>
+  <div class="zoom">
+    <button type="button" onclick="P.zoomBy(1.25)" aria-label="Збільшити">+</button>
+    <button type="button" onclick="P.zoomBy(0.8)" aria-label="Зменшити">−</button>
+    <button type="button" onclick="P.fit()" aria-label="Показати все"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  </div>
+</div>
+
+<div class="bottom">
+  <div class="ctx" id="ctx"></div>
+  <div class="pal" id="pal"></div>
+  <div class="count" id="count"></div>
+</div>
+
+<div class="modal" id="modal" onclick="if(event.target===this)P.closeModal()"><div class="sheet" id="sheet"></div></div>
+<div class="toast" id="toast"></div>
+
+<script src="planner.js?v=2"></script>
+</body>
+</html>

@@ -3,7 +3,8 @@
    Бібліотеки PDF/Excel і шрифти — із збереженої копії (версії зафіксовані). Решту запитів (хмара, сервер) не чіпаємо. */
 const SHELL = "et-shell-v1";
 const LIBS = "et-libs-v1";
-const SHELL_URLS = ["/app/", "/app/manifest.webmanifest", "/app/icon-192.png", "/app/icon-512.png"];
+const SHELL_URLS = ["/app/", "/app/manifest.webmanifest", "/app/icon-192.png", "/app/icon-512.png",
+  "/app/planner.html", "/app/planner.js", "/app/planner-lib.json"];   /* «Проєкт / Схема» — теж працює без інтернету */
 const LIB_HOSTS = ["cdn.sheetjs.com", "cdn.jsdelivr.net", "fonts.googleapis.com", "fonts.gstatic.com"];
 const NET_WAIT = 4000;   /* слабкий зв'язок у підвалі: довше 4 с не чекаємо — відкриваємо збережене */
 
@@ -50,7 +51,8 @@ self.addEventListener("fetch", event => {
   if(req.method !== "GET") return;
   const url = new URL(req.url);
   if(url.origin === self.location.origin){
-    const key = req.mode === "navigate" && url.pathname.startsWith("/app/") ? "/app/" : shellKey(url);
+    /* Окремі сторінки з /app/ (planner.html) — під власним ключем, щоб не підмінити собою et.app */
+    const key = req.mode === "navigate" && url.pathname.startsWith("/app/") ? (shellKey(url) || "/app/") : shellKey(url);
     if(key) event.respondWith(fromNetworkFirst(req, key));
     return;
   }

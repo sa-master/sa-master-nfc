@@ -5123,6 +5123,11 @@ body:is(.etpw-master,.etpw-pro) :is([onclick^="openSupplierRates("],[onclick^="o
         <div class="actionSheetText">Паспорт об’єкта</div>
       </div>
 
+      <div class="actionSheetRow" onclick="openPlanner()">
+        <div class="actionSheetIcon"><svg class="ic" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 17V11h6V7h4"/><circle cx="7" cy="17" r="1.3"/><circle cx="17" cy="7" r="1.3"/></svg></div>
+        <div class="actionSheetText">Проєкт / Схема<small style="display:block;color:var(--tm);font-size:.75rem;font-weight:500">план труб, 3D-схема, специфікація</small></div>
+      </div>
+
       <div class="actionSheetRow" id="actionNewStageRow" onclick="actionNewStage()">
         <div class="actionSheetIcon"><svg class="ic" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></div>
         <div class="actionSheetText">Новий етап на цьому об’єкті</div>
@@ -26688,6 +26693,8 @@ function passBuild(p){
     equipment: list.map(x => ({ name: positionClientName(x), brand: x.brand || "", qty: Number(x.qty) || null, unit: x.unit || "" })),
     photos: (p.files || []).filter(f => /^image\//.test(f.type || "")).filter(f => passPhotoMark(p, f) !== "hide")
       .map(f => ({ id: f.id, w: passPhotoMark(p, f), c: "" })),
+    /* Креслення з «Проєкт / Схема» (аркуш + розгортки, без цін) */
+    schemes: (Array.isArray(p.passportSchemes) ? p.passportSchemes : []).map(x => ({ id: x.id, t: x.t || "" })),
     act
   };
 }
@@ -26896,6 +26903,117 @@ async function passAutoPush(id){
     if(r.ok){ p.passport.at = new Date().toISOString(); saveProjects(); }
   }catch(e){}
 }
+/* ==== «Проєкт / Схема»: проєктувальник сантехніки й опалення (app/planner.html) ====
+   Відкривається поверх et.app (iframe того ж сайту), обмін — postMessage.
+   Креслення лежить у самому об'єкті: p.plumbPlan (нові ключі localStorage et.app не додаються; фото-підкладка — лише в planner.html).
+   Перенесення специфікації: позиції з plannerKey оновлюються, нові — додаються (ціна з прайсу; немає ціни — «перевірте ціну»).
+   Креслення в Паспорт: PNG → /f, посилання — у p.passportSchemes → passBuild().schemes. */
+let plnProjectId = null, plnSaveT = 0;
+function plnProject(){ return projects.find(x => x.id === plnProjectId); }
+function openPlanner(){
+  const p = projects.find(x => x.id === (actionsProjectId || currentProjectId));
+  if(!p) return;
+  plnProjectId = p.id;
+  try{ closeActionsSheet(); }catch(e){}
+  let el = document.getElementById("plnWrap");
+  if(!el){ el = document.createElement("div"); el.id = "plnWrap"; el.style.cssText = "position:fixed;inset:0;z-index:10000;background:#F2F4F7"; document.body.appendChild(el); }
+  el.innerHTML = `<iframe src="/app/planner.html?embed=1&v=2" title="Проєкт / Схема" style="border:0;width:100%;height:100%;display:block"></iframe>`;
+  el.style.display = "block";
+  if(window.SMStats) try{ SMStats.event("etapp-skhema-vidkryto"); }catch(e){}
+}
+function plnClose(){
+  const el = document.getElementById("plnWrap");
+  if(el){ el.style.display = "none"; el.innerHTML = ""; }
+  const p = plnProject();
+  if(p && plnSaveT){ clearTimeout(plnSaveT); plnSaveT = 0; jrnWith("Креслення «Проєкт / Схема»", () => touchProject(p)); }
+  render();
+}
+function plnFrame(){ const f = document.querySelector("#plnWrap iframe"); return f && f.contentWindow; }
+function plnSend(m){ const w = plnFrame(); if(w) w.postMessage(m, location.origin); }
+function plnRate(cur){
+  const keys = { EUR: EUR_RATE_KEY, USD: "sa_usdRate" };
+  let r = 0; try{ r = Number(localStorage.getItem(keys[cur] || "") || 0); }catch(e){}
+  if(r > 0) return r;
+  const v = Number(String(prompt(`Курс ${cur === "EUR" ? "євро" : "долара"}, ₴ за 1 ${cur === "EUR" ? "€" : "$"} — для цін із прайсу`, "") || "").replace(",", "."));
+  if(v > 0){ try{ localStorage.setItem(keys[cur], String(v)); }catch(e){} return v; }
+  return 0;
+}
+function plnToEstimate(m){
+  const p = plnProject(); if(!p) return { ok:false, text:"Об’єкт не знайдено" };
+  if(!Array.isArray(p.positions)) p.positions = [];
+  const at = new Date().toISOString();
+  let added = 0, updated = 0;
+  jrnWith("Специфікація зі схеми", () => {
+    for(const it of (Array.isArray(m.items) ? m.items : []).slice(0, 300)){
+      const key = String(it.key || ""), qty = roundQty(Number(it.qty) || 0);
+      if(!key || !(qty > 0)) continue;
+      const cur = String(it.currency || "UAH").toUpperCase();
+      let price = Number(it.price) || 0, src = null;
+      if(price > 0 && cur !== "UAH"){
+        const rate = plnRate(cur);
+        if(rate > 0){ src = { currency:cur, price, rate }; price = Math.round(price * rate * 100) / 100; } else price = 0;
+      }
+      const name = cleanText(String(it.name || key)).slice(0, 200);
+      const ex = p.positions.find(x => x && x.plannerKey === key);
+      if(ex){
+        ex.qty = qty; ex.name = name; ex.fullName = name;
+        if(it.article) ex.article = String(it.article).slice(0, 60);
+        if(price > 0){ ex.price = roundClientPrice(price); delete ex.clientPriceCheck; if(src) ex.plannerPriceSrc = src; }
+        ex.plannerAt = at; updated++;
+      }else{
+        p.positions.push({ id: uid("pos"), catalogId: null, type: "material", name, fullName: name, unit: String(it.unit || "шт").slice(0, 12),
+          qty, price: price > 0 ? roundClientPrice(price) : 0, purchasePrice: null, purchasePriceState: "estimated", plannedSupplierName: "",
+          ...(it.article ? { article: String(it.article).slice(0, 60) } : {}), ...(price > 0 ? {} : { clientPriceCheck: true }),
+          ...(src ? { plannerPriceSrc: src } : {}), plannerKey: key, plannerAt: at });
+        added++;
+      }
+    }
+    touchProject(p);
+  });
+  const noPrice = p.positions.filter(x => x.plannerKey && !(Number(x.price) > 0)).length;
+  return { ok:true, text:`У кошторис: нових ${added}, оновлено ${updated}${noPrice ? ` · без ціни: ${noPrice} — впишіть у кошторисі` : ""}` };
+}
+async function plnToPassport(m){
+  const p = plnProject(); if(!p) return { ok:false, text:"Об’єкт не знайдено" };
+  if(!cloudSession()) return { ok:false, text:"Увійдіть в акаунт — Паспорт зберігається в хмарі" };
+  if(typeof etCan === "function" && !etCan("passport")){ etPaywall("passport"); return { ok:false, text:"Паспорт недоступний на вашому тарифі" }; }
+  const list = [];
+  for(const img of (Array.isArray(m.images) ? m.images : []).slice(0, 6)){
+    if(!/^data:image\/png;base64,/.test(String(img.dataUrl || ""))) continue;
+    const blob = await (await fetch(img.dataUrl)).blob();
+    const fd = new FormData(); fd.append("file", blob, "skhema.png");
+    const r = await fetch(`${cloudConfig().server}/f`, { method:"POST", headers: cloudAuthHeaders(), body: fd });
+    const d = await r.json().catch(() => ({}));
+    if(!r.ok || !d.id) return { ok:false, text: d.error || "Не вдалося завантажити креслення" };
+    list.push({ id: d.id, t: String(img.title || "Схема").slice(0, 80), at: new Date().toISOString() });
+  }
+  if(!list.length) return { ok:false, text:"Немає креслень" };
+  p.passportSchemes = list;
+  saveProjects();
+  if(p.passport && p.passport.id){ await passAutoPush(p.id); return { ok:true, text:"Креслення в Паспорті ✓" }; }
+  const url = await passEnsure(p).catch(() => null);
+  return url ? { ok:true, text:"Паспорт створено, креслення в ньому ✓ Посилання — у меню об’єкта → «Паспорт об’єкта»" } : { ok:false, text:"Не вдалося створити Паспорт — спробуйте пізніше" };
+}
+window.addEventListener("message", async e => {
+  if(e.origin !== location.origin || !e.data || typeof e.data !== "object") return;
+  const m = e.data, t = String(m.type || "");
+  if(!t.startsWith("planner:") || e.source !== plnFrame()) return;
+  const p = plnProject();
+  if(t === "planner:ready" && p){
+    plnSend({ type:"planner:init", projectId:p.id, title:projectTitlePlain(p), address:(p.client && p.client.address) || "",
+      master:{ name:[profile.firstName, profile.lastName].filter(Boolean).join(" "), company:profile.company || "" },
+      plan:p.plumbPlan || null, cloud:Boolean(cloudSession()) });
+  }
+  if(t === "planner:save" && p && m.plan && m.plan.schema === "sa.planner"){
+    p.plumbPlan = m.plan;
+    clearTimeout(plnSaveT);
+    plnSaveT = setTimeout(() => { plnSaveT = 0; jrnWith("Креслення «Проєкт / Схема»", () => touchProject(p)); }, 1500);   /* не на кожен рух пальця */
+  }
+  if(t === "planner:bom"){ let r; try{ r = plnToEstimate(m); }catch(err){ r = { ok:false, text:"Не вдалося перенести" }; } plnSend({ type:"planner:result", ...r }); }
+  if(t === "planner:passport"){ let r; try{ r = await plnToPassport(m); }catch(err){ r = { ok:false, text:"Немає зв’язку — перевірте інтернет" }; } plnSend({ type:"planner:result", ...r }); }
+  if(t === "planner:close") plnClose();
+});
+
 /* 2026-12-21: запис на NFC-мітку прибрано — користувач не використовує NFC; лишається QR-код (див. passQrDownload) */
 
 /* --- Суміжник за запрошенням (#pass=<id>.<token>) ---
