@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Швидкий кошторис на сантехніку онлайн: PDF клієнту за 5 хвилин | SA-MASTER.PRO</title>
+<meta name="description" content="Безкоштовний кошторис для сантехніків: роботи й матеріали, підсумок і PDF клієнту з телефона. Без реєстрації.">
+<link rel="icon" type="image/png" href="/logo.png">
+<link rel="canonical" href="https://sa-master.pro/tools/estimate.html">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="uk_UA">
+<meta property="og:site_name" content="SA-MASTER.PRO">
+<meta property="og:title" content="Швидкий кошторис для сантехніків">
+<meta property="og:description" content="Безкоштовно: роботи й матеріали, підсумок і PDF клієнту за 5 хвилин. Без реєстрації.">
+<meta property="og:url" content="https://sa-master.pro/tools/estimate.html">
+<meta property="og:image" content="https://sa-master.pro/tools/og/tools.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+
+<link rel="stylesheet" href="shared/tools.css?v=20261121">
+<style>
+.er{display:grid;grid-template-columns:1fr 34px;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--ln)}
+.er:first-child{border-top:0;padding-top:0;margin-top:4px}
+.er3{display:grid;grid-template-columns:1fr 70px 1fr;gap:6px;grid-column:1/-1}
+.er label{display:flex;flex-direction:column;gap:3px;font-size:.7rem;font-weight:700;color:var(--tm)}
+.er .formInput{padding:9px 8px;font-size:.95rem;color:var(--t)}
+.ex{width:34px;height:40px;border-radius:12px;background:rgba(255,59,48,.12);color:#d70015;font-weight:700;align-self:end}
+.esum{grid-column:1/-1;font-size:.8rem;color:var(--ts);text-align:right}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{padding:7px 10px;border-radius:12px;background:rgba(0,122,255,.1);color:var(--p);font-weight:600;font-size:.8rem}
+.mini{width:auto;display:inline-block;margin-top:10px;padding:8px 12px;border-radius:12px;background:rgba(0,122,255,.1);color:var(--p);font-weight:700;font-size:.82rem}
+.sum div{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--ln);font-size:.95rem}
+.sum div:last-child{border:0}.sum span{color:var(--ts)}.sum .big b{font-size:1.25rem}
+.up{margin-top:12px;padding:12px;border-radius:16px;background:rgba(0,122,255,.08);border:1px solid rgba(0,122,255,.25)}
+.up b{display:block;font-size:1rem;margin-bottom:4px}.up p{font-size:.86rem;line-height:1.4;color:var(--ts)}
+.up ul{margin:6px 0 0 18px;font-size:.84rem;line-height:1.45;color:var(--ts)}
+.ok{color:#1f9d4c;font-weight:700;font-size:.88rem;margin-bottom:6px;display:none}.ok.on{display:block}
+</style>
+<script src="shared/stats.js?v=20261127" defer></script>
+</head>
+<body>
+<div class="page">
+  <div class="g hero"><img src="/logo.png" alt=""><div><a href="/">SA-MASTER<span style="font-weight:500;font-size:.8rem">.pro</span></a><small>інструменти для майстрів</small></div></div>
+  <div class="navrow"><a href="/tools/">← Усі інструменти</a></div>
+
+  <h1 style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Швидкий кошторис на сантехніку</h1>
+  <div class="g card"><details class="fold"><summary>Ваші дані для PDF</summary><div id="profileBox"></div></details></div>
+
+  <div class="g card">
+    <div class="ttl">Об'єкт</div>
+    <div class="er" style="grid-template-columns:1fr;border:0;padding:0">
+      <label>Об'єкт або адреса<input class="formInput" id="oTitle" placeholder="ЖК Новий, кв. 45"></label>
+      <label>Клієнт<input class="formInput" id="oClient" placeholder="Ім'я клієнта"></label>
+    </div>
+  </div>
+
+  <div class="g card">
+    <div class="ttl">Роботи</div>
+    <div id="works"></div>
+    <div class="chips" id="workChips"></div>
+    <button type="button" class="mini" data-add="work">+ Своя робота</button>
+  </div>
+
+  <div class="g card">
+    <div class="ttl">Матеріали</div>
+    <div id="mats"></div>
+    <div class="chips" id="matChips"></div>
+    <button type="button" class="mini" data-add="material">+ Свій матеріал</button>
+  </div>
+
+  <div class="g card">
+    <div class="ttl">Разом</div>
+    <div class="sum" id="sum"></div>
+  </div>
+
+  <div class="g card">
+    <p class="ok" id="pdfOk">✓ PDF кошторису готовий</p>
+    <button type="button" class="btnPrimary" id="btnPdf" style="margin-top:0">Завантажити PDF</button>
+    <button type="button" class="btnSec" id="btnShare">Поділитися PDF</button>
+    <div class="up">
+      <b>Хочете, щоб клієнт погодив кошторис з телефону?</b>
+      <p>Надішліть посилання замість PDF. Ваш кошторис перенесеться в et.app, а клієнт отримає:</p>
+      <ul><li>кнопку «Погодити» без дзвінків;</li><li>Паспорт об'єкта: фото труб у стінах, акт випробувань, гарантія;</li><li>кнопку «Замовити сервіс», яка веде до вас.</li></ul>
+      <p style="margin-top:6px">Безкоштовно, вхід через Telegram або пошту.</p>
+      <button type="button" class="btnPrimary" id="btnApp">Надіслати посиланням з Паспортом</button>
+    </div>
+    <button type="button" class="btnSec" id="btnNew">Почати новий кошторис</button>
+  </div>
+
+  <p class="ft">© <script>document.write(new Date().getFullYear())</script> SA-MASTER.PRO · Комплексний монтаж сантехніки</p>
+</div>
+<div id="toast"></div>
+
+<script src="shared/store.js?v=20261121"></script>
+<script src="shared/ui.js?v=20261121"></script>
+<script src="shared/profile.js?v=20261121"></script>
+<script src="shared/doc.js?v=20261130"></script>
+<script>
+"use strict";
+const { esc, toast, num } = SMUI;
+const $ = id => document.getElementById(id);
+/* Типові позиції комплексного монтажу сантехніки в новобудові. Ціни майстер вписує сам. */
+const QUICK = {
+  work: [["Точка водопостачання", "точка"], ["Точка каналізації", "точка"], ["Монтаж колектора", "шт"], ["Монтаж інсталяції", "шт"], ["Встановлення унітазу", "шт"], ["Встановлення змішувача", "шт"], ["Гідравлічні випробування", "система"], ["Штроблення", "м"]],
+  material: [["Труба PPR 20", "м"], ["Труба каналізаційна 50", "м"], ["Труба каналізаційна 110", "м"], ["Колектор", "шт"], ["Інсталяція", "шт"], ["Кран кульовий", "шт"], ["Фітинги", "компл"]]
+};
+/* Ключ передачі в et.app (той самий сайт). Новий ключ, наявні ключі et.app не чіпаємо. */
+const HANDOFF_KEY = "sa_tools_estimate_handoff";
+const defaults = () => ({ title: "", client: "", items: [] });
+let state = defaults();
+const money = n => new Intl.NumberFormat("uk-UA").format(Math.round(n)) + " ₴";
+const qtyText = n => (Math.round(n * 100) / 100).toString().replace(".", ",");
+const line = it => num(it.qty) * num(it.price);
+const totals = () => { const w = state.items.filter(i => i.type === "work").reduce((a, i) => a + line(i), 0), m = state.items.filter(i => i.type === "material").reduce((a, i) => a + line(i), 0); return { w, m, all: w + m }; };
+const filled = () => state.items.filter(i => String(i.name || "").trim());
+
+function rowHtml(it) {
+  const i = state.items.indexOf(it);
+  return '<div class="er" data-i="' + i + '"><label>Назва<input class="formInput" data-f="name" value="' + esc(it.name) + '"></label><button type="button" class="ex" data-del="' + i + '" aria-label="Видалити">✕</button>' +
+    '<div class="er3"><label>Кількість<input class="formInput" data-f="qty" inputmode="decimal" value="' + esc(it.qty) + '"></label><label>Од.<input class="formInput" data-f="unit" value="' + esc(it.unit) + '"></label><label>Ціна, ₴<input class="formInput" data-f="price" inputmode="decimal" value="' + esc(it.price) + '" placeholder="0"></label></div>' +
+    '<div class="esum" data-s="' + i + '">' + (line(it) ? money(line(it)) : "") + "</div></div>";
+}
+function renderRows() {
+  $("works").innerHTML = state.items.filter(i => i.type === "work").map(rowHtml).join("") || '<p class="hint" style="margin:0">Додайте роботу кнопкою нижче.</p>';
+  $("mats").innerHTML = state.items.filter(i => i.type === "material").map(rowHtml).join("") || '<p class="hint" style="margin:0">Матеріали можна не вносити, якщо клієнт купує сам.</p>';
+}
+function renderSum() {
+  const t = totals();
+  $("sum").innerHTML = "<div><span>Роботи</span><b>" + money(t.w) + "</b></div><div><span>Матеріали</span><b>" + money(t.m) + '</b></div><div class="big"><span>Разом</span><b>' + money(t.all) + "</b></div>";
+}
+function renderAll() {
+  $("oTitle").value = state.title; $("oClient").value = state.client;
+  renderRows(); renderSum();
+}
+let saveT = null;
+function changed() { clearTimeout(saveT); saveT = setTimeout(() => SMStore.setMeta("estimate-draft", state).catch(() => {}), 400); $("pdfOk").classList.remove("on"); }
+function add(type, name, unit) {
+  state.items.push({ type, name: name || "", unit: unit || (type === "work" ? "шт" : "шт"), qty: "1", price: "" });
+  renderRows(); renderSum(); changed();
+  const rows = document.querySelectorAll('.er[data-i="' + (state.items.length - 1) + '"] input');
+  if (rows.length) (name ? rows[3] : rows[0]).focus();
+}
+$("workChips").innerHTML = QUICK.work.map(([n, u]) => '<button type="button" class="chip" data-q="work" data-n="' + esc(n) + '" data-u="' + esc(u) + '">+ ' + esc(n) + "</button>").join("");
+$("matChips").innerHTML = QUICK.material.map(([n, u]) => '<button type="button" class="chip" data-q="material" data-n="' + esc(n) + '" data-u="' + esc(u) + '">+ ' + esc(n) + "</button>").join("");
+document.addEventListener("click", e => {
+  const q = e.target.closest("[data-q]"), a = e.target.closest("[data-add]"), d = e.target.closest("[data-del]");
+  if (q) add(q.dataset.q, q.dataset.n, q.dataset.u);
+  else if (a) add(a.dataset.add);
+  else if (d) { state.items.splice(+d.dataset.del, 1); renderRows(); renderSum(); changed(); }
+});
+document.addEventListener("input", e => {
+  const t = e.target;
+  if (t.id === "oTitle") { state.title = t.value; changed(); return; }
+  if (t.id === "oClient") { state.client = t.value; changed(); return; }
+  const row = t.closest(".er[data-i]"); if (!row || !t.dataset.f) return;
+  const it = state.items[+row.dataset.i]; if (!it) return;
+  it[t.dataset.f] = t.value;
+  const s = row.querySelector("[data-s]"); if (s) s.textContent = line(it) ? money(line(it)) : "";
+  renderSum(); changed();
+});
+$("btnNew").addEventListener("click", () => {
+  if (filled().length && !confirm("Почати новий кошторис? Поточний буде очищено.")) return;
+  state = defaults(); renderAll(); changed();
+});
+
+SMProfile.mount($("profileBox"));
+
+/* ---------- PDF ---------- */
+async function paperEl() {
+  const prof = await SMProfile.get(), t = totals();
+  const tbl = (type, head) => {
+    const rows = filled().filter(i => i.type === type); if (!rows.length) return "";
+    return '<div class="docBlock"><b>' + head + '</b><table class="docT"><tr><th>№</th><th>Найменування</th><th class="r">К-сть</th><th>Од.</th><th class="r">Ціна</th><th class="r">Сума</th></tr>' +
+      rows.map((i, k) => "<tr><td>" + (k + 1) + "</td><td>" + esc(i.name) + '</td><td class="r">' + qtyText(num(i.qty)) + "</td><td>" + esc(i.unit) + '</td><td class="r">' + money(num(i.price)) + '</td><td class="r">' + money(line(i)) + "</td></tr>").join("") + "</table></div>";
+  };
+  const kv = (state.title.trim() ? "<span>Об'єкт</span><b>" + esc(state.title.trim()) + "</b>" : "") + (state.client.trim() ? "<span>Клієнт</span><b>" + esc(state.client.trim()) + "</b>" : "");
+  const el = document.createElement("div"); el.className = "paper";
+  el.innerHTML = SMProfile.headerHtml(prof) + '<div class="docH">Кошторис</div><div class="docSub">' + SMUI.dateLabel(Date.now()) + "</div>" +
+    (kv ? '<div class="docBlock docKV">' + kv + "</div>" : "") + tbl("work", "Роботи") + tbl("material", "Матеріали") +
+    '<div class="docBlock docTot"><div><span>Роботи</span><b>' + money(t.w) + "</b></div><div><span>Матеріали</span><b>" + money(t.m) + '</b></div><div class="big"><span>Разом</span><b>' + money(t.all) + "</b></div></div>" +
+    '<div class="docNote">Кошторис попередній. Остаточна вартість уточнюється після огляду об\'єкта.</div>';
+  return el;
+}
+async function makePdf(btn, mode) {
+  if (!filled().length) { toast("Спершу додайте хоча б одну позицію"); return; }
+  const t0 = btn.textContent; btn.disabled = true; btn.textContent = "Готуємо PDF…";
+  try {
+    const blob = await SMDoc.pdf(await paperEl()), name = "koshtorys-" + new Date().toISOString().slice(0, 10) + ".pdf";
+    if (window.SMStats) SMStats.event("zvit-pdf-koshtorys");
+    if (mode === "share") { const r = await SMDoc.share(blob, name, "Кошторис"); if (r === "downloaded") toast("Поділитися з цього браузера не вдалося. PDF завантажено."); }
+    else SMDoc.download(blob, name);
+    $("pdfOk").classList.add("on");
+  } catch (e) { toast("Не вдалося створити PDF. Перевірте звʼязок і спробуйте ще раз."); }
+  finally { btn.disabled = false; btn.textContent = t0; }
+}
+$("btnPdf").addEventListener("click", e => makePdf(e.currentTarget, "download"));
+$("btnShare").addEventListener("click", e => makePdf(e.currentTarget, "share"));
+
+/* ---------- Перенесення в et.app ---------- */
+$("btnApp").addEventListener("click", () => {
+  if (!filled().length) { toast("Спершу додайте хоча б одну позицію"); return; }
+  const payload = { v: 1, at: Date.now(), title: state.title.trim(), client: state.client.trim(),
+    items: filled().map(i => ({ type: i.type, name: String(i.name).trim(), unit: String(i.unit || "шт").trim() || "шт", qty: num(i.qty) || 1, price: num(i.price) })) };
+  try { localStorage.setItem(HANDOFF_KEY, JSON.stringify(payload)); } catch (e) { toast("Не вдалося передати кошторис. Спробуйте в іншому браузері."); return; }
+  if (window.SMStats) SMStats.event("koshtorys-v-etapp");
+  location.href = "/app/#fromTools=estimate";
+});
+
+SMStore.getMeta("estimate-draft").then(d => { if (d && Array.isArray(d.items)) state = Object.assign(defaults(), d); renderAll(); }).catch(renderAll);
+</script>
+</body>
+</html>

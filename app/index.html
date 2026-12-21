@@ -6479,6 +6479,7 @@ async function authComplete(result){
   cloudStarting = true;
   await cloudCheckRemote(true);
   render();
+  try{ importEstimateFromTools(); }catch(e){ console.error(e); }   /* кошторис зі «Швидкого кошторису», що чекав на вхід */
   if(shouldShowOnboarding() && !passInvitePending()) setTimeout(openOnboarding, 250);   /* запрошений майстер: спершу його етап, анкета — після */
 }
 
@@ -6522,6 +6523,7 @@ function renderAccessBanner(){
 function authSkip(){
   cloudSet(CLOUD_SKIP_KEY, "1");
   closeAuthScreen();
+  try{ importEstimateFromTools(true); }catch(e){ console.error(e); }
   if(shouldShowOnboarding()) setTimeout(openOnboarding, 200);
 }
 
@@ -7370,6 +7372,57 @@ async function importRequestFromTelegramLink(){
     console.error("Request import failed:", e);
     toast("Не вдалося завантажити заявку. Спробуйте ще раз.");
   }
+}
+
+/* Швидкий кошторис з /tools/estimate.html: той самий сайт, передача через новий ключ localStorage.
+   Створює новий об'єкт із позиціями; далі майстер надсилає кошторис клієнту як завжди (Паспорт створиться сам). */
+function importEstimateFromTools(force){
+  const KEY = "sa_tools_estimate_handoff";
+  let raw = null;
+  try{ raw = localStorage.getItem(KEY); }catch(e){ return; }
+  if(!raw) return;
+  if(/fromTools=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+  /* Спершу вхід: після входу дані з хмари можуть замінити локальні, тому кошторис додаємо вже після нього */
+  if(authNeeded() && !force && !cloudGet(CLOUD_SKIP_KEY)){ setTimeout(() => toast("Увійдіть, і ваш кошторис одразу з'явиться тут", 4500), 900); return; }
+  let d = null;
+  try{ d = JSON.parse(raw); }catch(e){}
+  try{ localStorage.removeItem(KEY); }catch(e){}
+  if(!d || !Array.isArray(d.items) || !d.items.length) return;
+  if(Date.now() - (Number(d.at) || 0) > 7 * 24 * 3600 * 1000) return;
+  const now = new Date().toISOString();
+  const title = String(d.title || "").trim().slice(0, 120) || "Кошторис з інструментів";
+  const positions = d.items.slice(0, 300).map(it => {
+    const type = it.type === "material" ? "material" : "work";
+    const name = String(it.name || "").trim().slice(0, 200);
+    const qty = Number(it.qty);
+    const price = Number(it.price);
+    return {
+      id: uid("pos"), type, name, fullName: name,
+      unit: String(it.unit || "шт").trim().slice(0, 20) || "шт",
+      qty: Number.isFinite(qty) && qty > 0 ? roundQty(qty) : 1,
+      price: Number.isFinite(price) && price > 0 ? roundClientPrice(price) : 0,
+      purchasePrice: null,
+      purchasePriceState: type === "material" ? "estimated" : "",
+      plannedSupplierName: "",
+      noDiscount: false
+    };
+  }).filter(p => p.name);
+  if(!positions.length) return;
+  const project = {
+    id: uid("proj"), title,
+    client: { name: String(d.client || "").trim().slice(0, 120), phone: "", address: "" },
+    status:"active", stage:"estimate", urgent:false,
+    positions, stages:[], workDiscount:0, materialDiscount:0,
+    payments:[], expenses:[], salaries:[], workStartDate:"", workEndDate:"", teamAssignments:[],
+    details:{ objectType:"", workType:"", area:null, bathrooms:null, features:[], system:"" },
+    sourceTool:"estimate",
+    createdAt:now, updatedAt:now
+  };
+  projects.push(project);
+  saveProjects();
+  currentProjectId = project.id;
+  render();
+  toast("Кошторис перенесено. Натисніть «Надіслати клієнту», і клієнт отримає посилання з Паспортом", 5000);
 }
 
 function escapeHtml(value){
@@ -26967,6 +27020,7 @@ if(ET_TEST_BUILD){
 try{ renderTradeCategoryChips(); }catch(e){ console.error(e); }
 render();
 importRequestFromTelegramLink();
+try{ importEstimateFromTools(); }catch(e){ console.error(e); }
 setTimeout(() => {
   if(ET_TEST_BUILD && !projects.length) openTestWelcome();
   else if(authNeeded()){ if(TG_WEBAPP_INIT) authTelegramWebApp(); else openAuthScreen(); } /* Етап 1: Mini App → вхід без кнопок */
