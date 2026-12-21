@@ -4310,7 +4310,7 @@ body.inSec #pfAddPerson{display:none}
 /* Етап 2: бейджі PRO / EXPERT (видно лише коли paywall увімкнено і тариф нижчий) */
 .etPwBadge{display:inline-block;margin-left:.375rem;padding:.125rem .4rem;border-radius:.4rem;font-size:.6875rem;font-weight:800;letter-spacing:.04em;vertical-align:middle;color:#fff;background:#1F6BF2}
 .etPwBadge.expert{background:#7A3FF2}
-body.etpw-master :is([onclick^="openPassport("],[onclick^="openStockPick("],[onclick^="openStockScreen("],[onclick*="setCatalogMode('stock')"],[onclick^="openProfileLogoPicker("],[onclick^="actionToggleArchive("])::after,
+body.etpw-master :is([onclick^="openStockPick("],[onclick^="openStockScreen("],[onclick*="setCatalogMode('stock')"],[onclick^="openProfileLogoPicker("],[onclick^="actionToggleArchive("])::after,
 body.etpw-master #pfMadeWith + span::after{content:"PRO";display:inline-block;margin-left:.375rem;padding:.0625rem .35rem;border-radius:.35rem;font-size:.625rem;font-weight:800;letter-spacing:.04em;color:#fff;background:#1F6BF2;vertical-align:middle}
 body:is(.etpw-master,.etpw-pro) :is([onclick^="openSupplierRates("],[onclick^="openAddSupplierRate("],[onclick^="showPurchasePriceList("],[onclick^="openSupplierRequest("],[onclick^="openSupRequests("],[onclick^="shareSupplierLink("],[onclick^="openProcurementRequest("],[onclick^="openProcurementResponseFile("],[onclick^="openProcurementPlan("],[onclick^="openBestPriceProposal("],[onclick^="openBuyCheap("],[onclick^="openImportFile("],[onclick^="actionNewStage("],[onclick^="openJrn("],[onclick="setCsCurrency('EUR')"],[onclick="setCsCurrency('USD')"])::after{content:"EXPERT";display:inline-block;margin-left:.375rem;padding:.0625rem .35rem;border-radius:.35rem;font-size:.625rem;font-weight:800;letter-spacing:.04em;color:#fff;background:#7A3FF2;vertical-align:middle}
 </style>
@@ -26817,7 +26817,7 @@ setTimeout(() => { if(PASS_INVITE) passInviteOpen(); }, 2200);
 const PLAN_PERMISSIONS = { /* копія конфігу з sa-master-api/eco.js — міняти обидва разом */
   master: { maxActiveProjects: 2, currencies: ["UAH"], forceMadeWith: true, maxHydroActs: 1, maxTeam: 0,
     cloud: false, archive: false, logo: false, iban: false, stock: false, procurement: false, supplier: false,
-    brandRates: false, purchaseMargin: false, bestPrice: false, importExcel: false, copyObject: false, journal: false, passport: false },
+    brandRates: false, purchaseMargin: false, bestPrice: false, importExcel: false, copyObject: false, journal: false, passport: true /* 2026-12-21: Паспорт доступний і на Free — це «вау» для клієнта; було false */ },
   pro: { maxActiveProjects: null, currencies: ["UAH"], forceMadeWith: false, maxHydroActs: null, maxTeam: 2,
     cloud: true, archive: true, logo: true, iban: true, stock: true, procurement: false, supplier: false,
     brandRates: false, purchaseMargin: false, bestPrice: false, importExcel: false, copyObject: false, journal: false, passport: true },
@@ -26844,7 +26844,7 @@ const ET_FEATURES = {
   importExcel:    { need:"expert", title:"Імпорт Excel",                  text:"Завантажуйте прайси та кошториси з Excel." },
   copyObject:     { need:"expert", title:"Копіювання об’єктів",           text:"Новий етап або об’єкт на основі наявного — без повторного введення." },
   journal:        { need:"expert", title:"Журнал дій",                    text:"Кожна зміна записується — будь-яку можна відмінити." },
-  passport:       { need:"pro",    title:"Паспорт об’єкта",               text:"Сторінка для клієнта після робіт: фінальний кошторис, обладнання, фото «До/Після», акт випробувань." }
+  passport:       { need:"master", title:"Паспорт об’єкта",               text:"Сторінка для клієнта після робіт: фінальний кошторис, обладнання, фото «До/Після», акт випробувань." }
 };
 const ET_PLAN_RANK = { master:0, pro:1, expert:2 };
 
