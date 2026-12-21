@@ -6,6 +6,7 @@
      schema:"sa.planner", version:2, units:"mm", grid:50, title, createdAt, updatedAt,
      floor:{ width, depth, showRoom,
        bg:{ w, h, scale, opacity } | null,                       підкладка-фото (саме фото — лише на телефоні: localStorage "sa_planner_bg[_<projectId>]")
+       rooms:[{ id, name, points:[{x,y}] }],                       кімнати довільної форми (контур по точках); є кімнати — прямокутник не малюється
        fixtures:[{ id, type, catalogKey, x, y, rotation, hW, hS }],   x,y — центр, мм; hW/hS — висота виводу води / каналізації від чистої підлоги
        pipes:[{ id, system:"cold"|"hot"|"heat_s"|"heat_r"|"sewer", diameter, catalogKey,
                 group, side, axis,                                 подвійна траса: дві паралельні лінії з однією віссю
@@ -76,7 +77,7 @@ const numIn = v => Math.round(Number(String(v).replace(",", ".").replace(/[^\d.-
 /* ---------- Стан ---------- */
 function newProject(){
   return { schema:"sa.planner", version:2, units:"mm", grid:GRID, title:"", createdAt:now(), updatedAt:now(),
-    floor:{ width:2400, depth:1800, showRoom:true, bg:null, fixtures:[], pipes:[] },
+    floor:{ width:2400, depth:1800, showRoom:true, bg:null, rooms:[], fixtures:[], pipes:[] },
     walls:[newWall(1, 2400)], bom:{ brand:"universal", reserve:RESERVE } };
 }
 function newWall(n, length){ return { id:uid("w"), name:`Стіна ${n}`, length:length || 2400, height:2700, items:[] }; }
@@ -86,6 +87,7 @@ function normalize(p){
   p.floor.showRoom = p.floor.showRoom !== false;
   p.floor.fixtures = (p.floor.fixtures || []).filter(f => FIX[f.type]);
   p.floor.fixtures.forEach(f => { const d = FIX[f.type]; if(f.hW === undefined) f.hW = d.hW; if(f.hS === undefined) f.hS = d.hS; });
+  p.floor.rooms = (p.floor.rooms || []).filter(r => r && Array.isArray(r.points) && r.points.length >= 3).map(r => ({ id:r.id || uid("r"), name:String(r.name || "Кімната").slice(0, 40), points:r.points }));
   p.floor.pipes = (p.floor.pipes || []).filter(x => SYS[x.system] && Array.isArray(x.points) && x.points.length > 1);
   if(!p.walls.length) p.walls.push(newWall(1, p.floor.width));
   p.bom = Object.assign({ brand:"universal", reserve:RESERVE }, p.bom || {});
@@ -93,7 +95,7 @@ function normalize(p){
 }
 let proj = EMBED ? newProject() : (() => { try{ return normalize(JSON.parse(localStorage.getItem(DRAFT_KEY) || "null")); }catch(e){ return newProject(); } })();
 const S = {
-  tab:"plan", wall:0, tool:"select", mode:"dual", diam:16, angle45:false, isoRot:0,
+  tab:"plan", wall:0, tool:"select", isoRoom:"", mode:"dual", diam:16, angle45:false, isoRot:0,
   sel:null, draft:null, calib:null, view:{},
   undo:[], redo:[],
   host:{ projectId:"", title:"", address:"", master:{}, cloud:false },   /* дані від et.app */
@@ -161,6 +163,66 @@ function offsetLine(pts, off){
   }
   return out;
 }
+/* ---------- Кімнати довільної форми ---------- */
+const rooms = () => proj.floor.rooms || [];
+const hasRooms = () => rooms().length > 0;
+function polyArea(pts){ let a = 0; for(let i = 0; i < pts.length; i++){ const p = pts[i], q = pts[(i + 1) % pts.length]; a += p.x * q.y - q.x * p.y; } return a / 2; }
+function polyLabelPt(pts){
+  /* центр мас; якщо він поза кімнатою (Г-подібна) — середина найширшого горизонтального перерізу */
+  const A = polyArea(pts) || 1; let cx = 0, cy = 0;
+  for(let i = 0; i < pts.length; i++){ const p = pts[i], q = pts[(i + 1) % pts.length], c = p.x * q.y - q.x * p.y; cx += (p.x + q.x) * c; cy += (p.y + q.y) * c; }
+  const c = { x:cx / (6 * A), y:cy / (6 * A) };
+  if(inPoly(c, pts)) return c;
+  const ys = pts.map(p => p.y), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  let best = c, bw = 0;
+  for(let i = 1; i < 10; i++){
+    const y = y0 + (y1 - y0) * i / 10, xs = [];
+    for(let j = 0; j < pts.length; j++){ const p = pts[j], q = pts[(j + 1) % pts.length]; if((p.y > y) !== (q.y > y)) xs.push(p.x + (y - p.y) * (q.x - p.x) / (q.y - p.y)); }
+    xs.sort((a, b) => a - b);
+    for(let j = 0; j + 1 < xs.length; j += 2) if(xs[j + 1] - xs[j] > bw){ bw = xs[j + 1] - xs[j]; best = { x:(xs[j] + xs[j + 1]) / 2, y }; }
+  }
+  return best;
+}
+function inPoly(pt, pts){
+  let ins = false;
+  for(let i = 0, j = pts.length - 1; i < pts.length; j = i++){ const a = pts[i], b = pts[j]; if((a.y > pt.y) !== (b.y > pt.y) && pt.x < (b.x - a.x) * (pt.y - a.y) / (b.y - a.y) + a.x) ins = !ins; }
+  return ins;
+}
+/* Межі креслення: кімнати (або прямокутник) + фото-підкладка */
+function contentBox(){
+  const F = proj.floor;
+  let x0 = 0, y0 = 0, x1 = F.width, y1 = F.depth;
+  if(hasRooms()){ const pts = rooms().flatMap(r => r.points); x0 = Math.min(x0, ...pts.map(p => p.x)); y0 = Math.min(y0, ...pts.map(p => p.y)); x1 = Math.max(x1, ...pts.map(p => p.x)); y1 = Math.max(y1, ...pts.map(p => p.y)); }   /* робоче поле (розміри) + кімнати */
+  if(F.bg && S.bgImg){ x0 = Math.min(x0, 0); y0 = Math.min(y0, 0); x1 = Math.max(x1, F.bg.w * F.bg.scale); y1 = Math.max(y1, F.bg.h * F.bg.scale); }
+  return { x0, y0, x1, y1 };
+}
+const WALL_T = 100;   /* умовна товщина стіни на кресленні */
+/* Гільзи: де траса перетинає стіну кімнати (обидві грані однієї стіни між кімнатами — одна гільза) */
+function segX(a, b, c, d){
+  const r = { x:b.x - a.x, y:b.y - a.y }, q = { x:d.x - c.x, y:d.y - c.y }, den = r.x * q.y - r.y * q.x;
+  if(Math.abs(den) < 1e-9) return null;
+  const t = ((c.x - a.x) * q.y - (c.y - a.y) * q.x) / den, u = ((c.x - a.x) * r.y - (c.y - a.y) * r.x) / den;
+  return t > 1e-6 && t < 1 - 1e-6 && u >= 0 && u <= 1 ? t : null;
+}
+function sleeves(){
+  const out = [];
+  if(!hasRooms()) return out;
+  const edges = rooms().flatMap(r => r.points.map((p, i) => [p, r.points[(i + 1) % r.points.length]]));
+  for(const p of proj.floor.pipes){
+    const hits = [];
+    let run = 0;
+    for(let i = 1; i < p.points.length; i++){
+      const a = p.points[i - 1], b = p.points[i], L = Math.hypot(b.x - a.x, b.y - a.y);
+      for(const [c, d] of edges){ const t = segX(a, b, c, d); if(t != null) hits.push({ at:run + t * L, x:a.x + (b.x - a.x) * t, y:a.y + (b.y - a.y) * t, ang:Math.atan2(b.y - a.y, b.x - a.x) }); }
+      run += L;
+    }
+    hits.sort((u, v) => u.at - v.at);
+    let last = -1e9;
+    for(const h of hits){ if(h.at - last > WALL_T * 2.5){ out.push({ ...h, d:p.diameter, system:p.system, n:1 }); last = h.at; } else { const o = out[out.length - 1]; o.x = (o.x + h.x) / 2; o.y = (o.y + h.y) / 2; } }
+  }
+  return out;
+}
+
 function fixBox(f){ const d = FIX[f.type], r = f.rotation % 180 !== 0; return { w:r ? d.h : d.w, h:r ? d.w : d.h }; }
 /* Кінець труби біля приладу (у його габариті + 80 мм) */
 function fixtureAt(pt){
@@ -200,14 +262,15 @@ const GEN = [
   [/^sewer_reducer_(\d+)_(\d+)$/, m => `Редукція каналізаційна ${m[1]}×${m[2]}`, "шт", "Каналізація"],
   [/^installation_wc$/, () => "Інсталяція для підвісного унітазу", "шт", "Інсталяції, трапи, змішувачі"],
   [/^shower_drain$/, () => "Душовий трап", "шт", "Інсталяції, трапи, змішувачі"],
-  [/^mixer_concealed$/, () => "Вбудований змішувач (прихована частина)", "шт", "Інсталяції, трапи, змішувачі"]
+  [/^mixer_concealed$/, () => "Вбудований змішувач (прихована частина)", "шт", "Інсталяції, трапи, змішувачі"],
+  [/^sleeve_(\d+)$/, m => `Гільза для проходу труби Ø${m[1]} крізь стіну`, "шт", "Гільзи"]
 ];
-const CATS = ["Труби", "Теплоізоляція", "Фітинги", "Підключення приладів", "Колектор", "Каналізація", "Інсталяції, трапи, змішувачі"];
+const CATS = ["Труби", "Теплоізоляція", "Фітинги", "Гільзи", "Підключення приладів", "Колектор", "Каналізація", "Інсталяції, трапи, змішувачі"];
 function genItem(key){
   for(const [re, name, unit, cat] of GEN){ const m = key.match(re); if(m) return { name:name(m), unit, cat }; }
   return { name:key, unit:"шт", cat:"Фітинги" };
 }
-const BRAND_FREE = /^(sewer_|insul_|installation_|shower_|mixer_|collector_cabinet)/;   /* бренд не залежить від системи труб */
+const BRAND_FREE = /^(sewer_|insul_|installation_|shower_|mixer_|sleeve_|collector_cabinet)/;   /* бренд не залежить від системи труб */
 function libSystems(){ return (S.lib && S.lib.systems) || { universal:{ title:"Універсальна", currency:"UAH", items:{} } }; }
 function itemInfo(key, brand){
   const g = genItem(key), sys = libSystems(), b = sys[brand] || sys.universal || {};
@@ -280,6 +343,7 @@ function computeBom(){
   for(const [k, mm] of Object.entries(lenBy)) q[k] = Math.ceil(mm / 1000 * (1 + res));
   for(const [k, mm] of Object.entries(insBy)) q[k] = Math.ceil(mm / 1000 * (1 + res));
   for(const n of colOut.values()) add(`collector_${n}`);
+  for(const sl of sleeves()) add(`sleeve_${sl.d}`);
   /* Прилади й елементи розгорток: інсталяції, трапи, шафи; водорозетки — за більшим із плану та розгорток */
   const cnt = t => F.fixtures.filter(f => f.type === t).length;
   const wi = t => proj.walls.reduce((s, w) => s + w.items.filter(x => x.type === t).length, 0);
@@ -309,10 +373,8 @@ function totals(){
 /* ---------- Вигляд ---------- */
 function cvSize(){ const r = svg.getBoundingClientRect(); return { w:r.width || 360, h:r.height || 400 }; }
 function planBounds(){
-  const F = proj.floor;
-  let w = F.width, h = F.depth;
-  if(F.bg && S.bgImg){ w = Math.max(w, F.bg.w * F.bg.scale); h = Math.max(h, F.bg.h * F.bg.scale); }
-  return { x:-250, y:-300, w:w + 500, h:h + 550 };
+  const b = contentBox();
+  return { x:b.x0 - 250, y:b.y0 - 300, w:b.x1 - b.x0 + 500, h:b.y1 - b.y0 + 550 };
 }
 function bounds(){
   if(S.tab === "plan") return planBounds();
@@ -341,6 +403,7 @@ function selObj(){
   if(S.sel.kind === "fix") return proj.floor.fixtures.find(x => x.id === S.sel.id);
   if(S.sel.kind === "pipe") return proj.floor.pipes.find(x => x.id === S.sel.id);
   if(S.sel.kind === "wi") return curWall().items.find(x => x.id === S.sel.id);
+  if(S.sel.kind === "room") return rooms().find(x => x.id === S.sel.id);
   return null;
 }
 const groupOf = p => (p.group ? proj.floor.pipes.filter(x => x.group === p.group) : [p]);
@@ -441,13 +504,35 @@ function heightCallouts(k){
   }
   return o;
 }
+/* Підпис довжини стіни — зовні контуру */
+function wallLen(p, q, L, k, poly){
+  const s = 1 / k, mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2, len = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+  let nx = -(q.y - p.y) / len, ny = (q.x - p.x) / len;
+  if(poly && inPoly({ x:mx + nx * 30, y:my + ny * 30 }, poly)){ nx = -nx; ny = -ny; }
+  const o = (poly ? WALL_T / 2 : 0) + 16 * s, x = mx + nx * o, y = my + ny * o, tw = (String(L).length * 7 + 12) * s;
+  return `<g transform="translate(${x} ${y})"><rect x="${-tw / 2}" y="${-10 * s}" width="${tw}" height="${20 * s}" rx="${5 * s}" fill="#fff" stroke="#0A84FF" stroke-width="${s}"/><text y="${4 * s}" font-size="${11 * s}" font-weight="800" text-anchor="middle" fill="#0A84FF">${L}</text></g>`;
+}
 function drawPlan(k, exp){
   const F = proj.floor, s = 1 / k, b = planBounds();
   let out = "";
   if(!exp && F.bg && S.bgImg) out += `<image href="${S.bgImg.src}" x="0" y="0" width="${F.bg.w * F.bg.scale}" height="${F.bg.h * F.bg.scale}" opacity="${F.bg.opacity}" preserveAspectRatio="none"/>`;
   if(!exp) out += grid(b.x, b.y, b.w, b.h, k);
-  const t = 100;
-  if(F.showRoom){
+  const t = WALL_T;
+  if(hasRooms()){
+    for(const r of rooms()){
+      const pts = r.points.map(p => `${p.x},${p.y}`).join(" "), sel = !exp && S.sel && S.sel.kind === "room" && S.sel.id === r.id;
+      out += `<polygon points="${pts}" fill="none" stroke="#9AA3AE" stroke-opacity=".55" stroke-width="${t}" stroke-linejoin="miter"/>`;
+      out += `<polygon data-kind="room" data-id="${r.id}" points="${pts}" fill="${exp ? "#fff" : sel ? "rgba(10,132,255,.08)" : "rgba(255,255,255,.3)"}" stroke="${sel ? "#0A84FF" : "#3A3F47"}" stroke-width="${(sel ? 2.4 : 1.5) * s}"/>`;
+    }
+    for(const r of rooms()){
+      const c = polyLabelPt(r.points);
+      out += label(c.x, c.y, r.name, k, { size:13, weight:850, color:"#1C1C1E" });
+      out += label(c.x, c.y + 16 * s, `${(Math.abs(polyArea(r.points)) / 1e6).toFixed(1).replace(".", ",")} м²`, k, { size:10.5, weight:600, color:"#5A616B" });
+    }
+    /* довжини стін вибраної кімнати */
+    const sr = !exp && S.sel && S.sel.kind === "room" && rooms().find(r => r.id === S.sel.id);
+    if(sr) sr.points.forEach((p, i) => { const q = sr.points[(i + 1) % sr.points.length], L = Math.round(Math.hypot(q.x - p.x, q.y - p.y)); if(L * k > 30) out += wallLen(p, q, L, k, sr.points); });
+  }else if(F.showRoom){
     out += `<path d="M${-t} ${-t}H${F.width + t}V${F.depth + t}H${-t}Z M0 0V${F.depth}H${F.width}V0Z" fill="#9AA3AE" fill-rule="evenodd" opacity=".55"/>`;
     out += `<rect x="0" y="0" width="${F.width}" height="${F.depth}" fill="${exp ? "#fff" : "rgba(255,255,255,.25)"}" stroke="#3A3F47" stroke-width="${1.5 * s}"/>`;
     out += dim(0, -t - 90, F.width, -t - 90, `${F.width}`, k, { color:"#3A3F47" });
@@ -460,14 +545,26 @@ function drawPlan(k, exp){
   }
   const order = ["sewer", "heat_r", "heat_s", "cold", "hot"];
   F.pipes.slice().sort((a, c) => order.indexOf(a.system) - order.indexOf(c.system)).forEach(p => { out += pipeSvg(p, k, exp); });
+  for(const sl of sleeves()){
+    const w = pipeW(sl.d) + 36, L = WALL_T * 2.2;
+    out += `<rect x="${-L / 2}" y="${-w / 2}" width="${L}" height="${w}" rx="${w / 2}" fill="none" stroke="#FF9500" stroke-width="${Math.max(2 * s, 8)}" transform="translate(${sl.x} ${sl.y}) rotate(${sl.ang * 180 / Math.PI})"/>`;
+  }
   out += heightCallouts(k);
   const so = !exp && selObj();
-  if(so && S.sel.kind === "fix"){
+  if(so && S.sel.kind === "fix" && !hasRooms()){
     const bb = fixBox(so), l = so.x - bb.w / 2, tp = so.y - bb.h / 2;
     if(l > 0) out += dim(0, so.y, l, so.y, `${Math.round(l)}`, k);
     if(tp > 0) out += dim(so.x, 0, so.x, tp, `${Math.round(tp)}`, k);
   }
-  if(S.draft && !exp){
+  if(S.draft && S.draft.kind === "room" && !exp){
+    const pts = S.draft.points.concat(S.draft.cursor ? [S.draft.cursor] : []);
+    out += `<polyline points="${pts.map(p => `${p.x},${p.y}`).join(" ")}" fill="none" stroke="#1C1C1E" stroke-width="${3 * s}" stroke-linejoin="round"/>`;
+    for(let i = 1; i < pts.length; i++){ const L = Math.round(Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)); if(L) out += wallLen(pts[i - 1], pts[i], L, k, null); }
+    S.draft.points.forEach(pt => { out += `<circle cx="${pt.x}" cy="${pt.y}" r="${6 * s}" fill="#1C1C1E"/>`; });
+    const f0 = S.draft.points[0];
+    if(S.draft.points.length >= 3) out += `<circle cx="${f0.x}" cy="${f0.y}" r="${14 * s}" fill="none" stroke="#0A84FF" stroke-width="${2.5 * s}"/>`;
+    if(S.draft.cursor) out += `<circle cx="${S.draft.cursor.x}" cy="${S.draft.cursor.y}" r="${9 * s}" fill="none" stroke="#1C1C1E" stroke-width="${2 * s}"/>`;
+  }else if(S.draft && !exp){
     const pts = S.draft.points.concat(S.draft.cursor ? [S.draft.cursor] : []);
     const sy = MODES[S.mode].sys;
     if(sy.length === 2 && pts.length > 1) sy.forEach((x, i) => { out += `<polyline points="${offsetLine(pts, (i ? 1 : -1) * PAIR / 2).map(p => `${p.x},${p.y}`).join(" ")}" fill="none" stroke="${SYS[x].color}" stroke-width="${pipeW(S.diam)}" stroke-linejoin="round" opacity=".6"/>`; });
@@ -491,7 +588,7 @@ function drawPlan(k, exp){
 /* ---------- 3D-ізометрія (автоматично з плану) ---------- */
 const C30 = Math.cos(Math.PI / 6), S30 = 0.5, WALL_H = 2400;
 function isoRotPt(x, y){
-  const F = proj.floor, cx = F.width / 2, cy = F.depth / 2;
+  const b = contentBox(), cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
   let dx = x - cx, dy = y - cy;
   for(let i = 0; i < S.isoRot; i++){ const t = dx; dx = -dy; dy = t; }
   return { x:cx + dx, y:cy + dy };
@@ -499,8 +596,8 @@ function isoRotPt(x, y){
 function iso(x, y, z){ const r = isoRotPt(x, y); return { x:(r.x - r.y) * C30, y:(r.x + r.y) * S30 - z }; }
 const P2 = (p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
 function isoBounds(){
-  const F = proj.floor, pts = [];
-  [[0, 0], [F.width, 0], [F.width, F.depth], [0, F.depth]].forEach(([x, y]) => { pts.push(iso(x, y, 0), iso(x, y, WALL_H)); });
+  const F = proj.floor, pts = [], b = contentBox();
+  (hasRooms() ? isoRooms().flatMap(r => r.points).map(p => [p.x, p.y]) : [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]]).forEach(([x, y]) => { pts.push(iso(x, y, 0), iso(x, y, WALL_H)); });
   F.fixtures.forEach(f => pts.push(iso(f.x, f.y, 0)));
   const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
   const x0 = Math.min(...xs), y0 = Math.min(...ys);
@@ -526,18 +623,30 @@ function isoBox(fp, z0, z1, fill, s){
   o += `<polygon points="${fp.map(p => P2(iso(p.x, p.y, z1))).join(" ")}" fill="${fill}" fill-opacity=".75" stroke="#3A3F47" stroke-width="${1 * s}"/>`;
   return o;
 }
+/* 3D: усі кімнати або одна вибрана */
+function isoRooms(){ const r = rooms(); if(S.isoRoom){ const one = r.filter(x => x.id === S.isoRoom); if(one.length) return one; } return r; }
 function drawIso(k, exp){
   const F = proj.floor, s = 1 / k;
   let out = "";
+  if(hasRooms()){
+    /* кімнати довільної форми: підлога + напівпрозорі стіни по контурах (від дальніх до ближніх) */
+    const rs = isoRooms(), walls = [];
+    rs.forEach(r => { out += `<polygon points="${r.points.map(p => P2(iso(p.x, p.y, 0))).join(" ")}" fill="#F1F3F6" stroke="#3A3F47" stroke-width="${1.2 * s}"/>`; r.points.forEach((p, i) => walls.push([p, r.points[(i + 1) % r.points.length]])); });
+    const depth = ([a, b]) => { const m = isoRotPt((a.x + b.x) / 2, (a.y + b.y) / 2); return m.x + m.y; };
+    walls.sort((e1, e2) => depth(e1) - depth(e2)).forEach(([a, b]) => {
+      out += `<polygon points="${[iso(a.x, a.y, 0), iso(b.x, b.y, 0), iso(b.x, b.y, WALL_H), iso(a.x, a.y, WALL_H)].map(P2).join(" ")}" fill="#9AA3AE" fill-opacity=".1" stroke="#7A828C" stroke-opacity=".8" stroke-width="${0.8 * s}"/>`;
+    });
+    rs.forEach(r => { const c = polyLabelPt(r.points), t = iso(c.x, c.y, 0); out += label(t.x, t.y, r.name, k, { size:11, weight:850, color:"#1C1C1E" }); });
+  }
   const corners = [[0, 0], [F.width, 0], [F.width, F.depth], [0, F.depth]].map(([x, y]) => ({ x, y }));
-  out += `<polygon points="${corners.map(p => P2(iso(p.x, p.y, 0))).join(" ")}" fill="#F1F3F6" stroke="#3A3F47" stroke-width="${1.4 * s}"/>`;
+  if(!hasRooms()) out += `<polygon points="${corners.map(p => P2(iso(p.x, p.y, 0))).join(" ")}" fill="#F1F3F6" stroke="#3A3F47" stroke-width="${1.4 * s}"/>`;
   /* сітка підлоги через 500 мм */
   let g = "";
   for(let x = 500; x < F.width; x += 500) g += `M${P2(iso(x, 0, 0))}L${P2(iso(x, F.depth, 0))}`;
   for(let y = 500; y < F.depth; y += 500) g += `M${P2(iso(0, y, 0))}L${P2(iso(F.width, y, 0))}`;
-  out += `<path d="${g}" stroke="rgba(31,107,242,.18)" stroke-width="${s}"/>`;
+  if(!hasRooms()) out += `<path d="${g}" stroke="rgba(31,107,242,.18)" stroke-width="${s}"/>`;
   /* напівпрозорі стіни: дві задні — повні, передні — лише контур */
-  if(F.showRoom){
+  if(F.showRoom && !hasRooms()){
     const edges = corners.map((a, i) => [a, corners[(i + 1) % 4]]);
     const depth = ([a, b]) => { const m = isoRotPt((a.x + b.x) / 2, (a.y + b.y) / 2); return m.x + m.y; };
     const sorted = edges.slice().sort((e1, e2) => depth(e1) - depth(e2));
@@ -669,7 +778,8 @@ const ICON = {
   frame:'<rect x="6" y="2.5" width="12" height="19"/><rect x="9" y="5" width="6" height="4" rx="1"/>',
   sew50:'<circle cx="12" cy="12" r="5" fill="#7A828C" stroke="none"/><circle cx="12" cy="12" r="2.4" fill="#fff" stroke="none"/>',
   sew110:'<circle cx="12" cy="12" r="8" fill="#7A828C" stroke="none"/><circle cx="12" cy="12" r="4" fill="#fff" stroke="none"/>',
-  rot:'<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/>'
+  rot:'<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/>',
+  room:'<path d="M3 3h12v5h6v13H3z"/><circle cx="3" cy="3" r="1.6"/><circle cx="15" cy="8" r="1.6"/>'
 };
 const ic = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[n] || ""}</svg>`;
 
@@ -680,15 +790,18 @@ function ui(){
   $("closeBtn").hidden = !EMBED;
   $("sizeBtn").innerHTML = S.tab === "wall"
     ? `<small>${esc(curWall().name)}</small> ${curWall().length} × ${curWall().height}`
+    : hasRooms() ? `${proj.floor.bg && S.bgImg ? "📷 " : ""}⬚ ${rooms().length} ${rooms().length === 1 ? "кімната" : rooms().length < 5 ? "кімнати" : "кімнат"}`
     : `${proj.floor.bg && S.bgImg ? "📷 " : ""}${proj.floor.width} × ${proj.floor.depth}`;
   let pal = "";
   if(S.tab === "plan"){
     pal += `<button type="button" class="${S.tool === "select" ? "on" : ""}" onclick="P.setTool('select')">${ic("select")}Вибір</button>`;
+    pal += `<button type="button" class="${S.tool === "room" ? "on" : ""}" onclick="P.setTool('room')">${ic("room")}Кімната</button>`;
     pal += `<button type="button" class="${S.tool === "pipe" ? "on" : ""}" onclick="P.setTool('pipe')">${ic("pipe")}Траса</button><span class="sep"></span>`;
     pal += Object.entries(FIX).map(([t, d]) => `<button type="button" onclick="P.addFix('${t}')">${ic(t)}${esc(d.short)}</button>`).join("");
   }else if(S.tab === "iso"){
     pal += `<button type="button" onclick="P.isoRotate()">${ic("rot")}Повернути</button>`;
-    pal += `<span class="isoNote">3D будується з плану сам: підйоми до приладів — за висотами H. Змінити H — на «2D План», натиснувши прилад.</span>`;
+    if(hasRooms()) pal += `<span class="sep"></span><button type="button" class="${!S.isoRoom ? "on" : ""}" onclick="P.isoRoom('')" style="width:auto;padding:0 .625rem">Усі кімнати</button>` + rooms().map(r => `<button type="button" class="${S.isoRoom === r.id ? "on" : ""}" onclick="P.isoRoom('${r.id}')" style="width:auto;padding:0 .625rem">${esc(r.name)}</button>`).join("");
+    else pal += `<span class="isoNote">3D будується з плану сам: підйоми до приладів — за висотами H. Змінити H — на «2D План», натиснувши прилад.</span>`;
   }else{
     pal += proj.walls.map((w, i) => `<button type="button" class="${i === S.wall ? "on" : ""}" onclick="P.setWall(${i})" style="width:auto;min-width:4.25rem;padding:0 .5rem;font-size:.8125rem">${esc(w.name)}</button>`).join("");
     pal += `<button type="button" onclick="P.addWall()" style="font-size:.8125rem"><b style="font-size:1.25rem;line-height:1">＋</b>Стіна</button><span class="sep"></span>`;
@@ -702,6 +815,15 @@ function ctx(){
   let h = "";
   if(S.tab === "plan" && S.calib){
     h = `<span class="lbl">Калібрування фото</span><button type="button" class="chip danger" onclick="P.calibCancel()">Скасувати</button>`;
+  }else if(S.tab === "plan" && S.tool === "room"){
+    const n = S.draft ? S.draft.points.length : 0;
+    if(n >= 3) h += `<button type="button" class="chip p" onclick="P.finish()">Замкнути</button>`;
+    if(n) h += `<button type="button" class="chip" onclick="P.undo()">↶ точка</button><button type="button" class="chip danger" onclick="P.cancelDraft()">Скасувати</button>`;
+    h += `<button type="button" class="chip ${S.angle45 ? "on" : ""}" onclick="P.toggle45()">${S.angle45 ? "90°+45°" : "90°"}</button>`;
+    if(!n) h += `<span class="lbl" style="font-weight:600">${proj.floor.bg && S.bgImg ? "Обведіть кімнату по фото" : "Обведіть кімнату по стінах"}</span>`;
+  }else if(o && S.sel.kind === "room"){
+    const a = Math.abs(polyArea(o.points)) / 1e6;
+    h += `<button type="button" class="chip on" onclick="P.renameRoom()">✎ ${esc(o.name)}</button><span class="lbl">${a.toFixed(1).replace(".", ",")} м² · стін: ${o.points.length}</span><button type="button" class="chip danger" onclick="P.del()">Видалити кімнату</button>`;
   }else if(S.tab === "plan" && S.tool === "pipe"){
     h += Object.entries(MODES).map(([m, d]) => `<button type="button" class="chip ${S.mode === m ? "on" : ""}" onclick="P.setMode('${m}')">${d.sys.map(x => `<span class="dot" style="background:${SYS[x].color}"></span>`).join("")}${d.label}</button>`).join("");
     h += `<span class="vsep"></span>` + diamsFor(S.mode).map(d => `<button type="button" class="chip ${S.diam === d ? "on" : ""}" onclick="P.setDiam(${d})">Ø${d}</button>`).join("");
@@ -724,14 +846,17 @@ function ctx(){
       <span class="num">H <input inputmode="numeric" pattern="[0-9]*" value="${Math.round(o.h)}" onchange="P.setXY('h',this.value)" onfocus="this.select()"></span>
       <button type="button" class="chip danger" onclick="P.del()">Видалити</button>`;
   }
+  if(!h && S.tab === "plan" && hasRooms()) h = rooms().map(r => `<button type="button" class="chip" onclick="P.selRoom('${r.id}')">${esc(r.name)}</button>`).join("") + `<button type="button" class="chip" onclick="P.setTool('room')">＋ Кімната</button>`;
   $("ctx").innerHTML = h || `<span class="lbl" style="font-weight:600">${S.tab === "plan" ? "Натисніть прилад або трасу, щоб змінити" : S.tab === "iso" ? "Два пальці — масштаб і зсув" : "Натисніть елемент, щоб побачити висоти"}</span>`;
 }
 function hint(){
   let t = "";
   if(S.calib) t = S.calib.pts.length ? "Тепер торкніться другого кінця цієї стіни на фото" : "Торкніться початку стіни, довжину якої знаєте (на фото)";
+  else if(S.tab === "plan" && S.tool === "room") t = !S.draft ? "Торкніться кута кімнати й ведіть пальцем уздовж стін. Ніша чи виступ — просто ще точки"
+    : S.draft.points.length >= 3 ? `Ведіть пальцем уздовж стін — ${S.angle45 ? "90° або 45°" : "90°"}. Дотик у першу (синю) точку замикає контур` : `Ведіть пальцем уздовж стін — ${S.angle45 ? "90° або 45°" : "90°"}. Відпустіть — кут кімнати`;
   else if(S.tab === "plan" && S.tool === "pipe") t = !S.draft ? `${MODES[S.mode].label}: торкніться початку траси. Пересунути креслення — двома пальцями`
     : `Ведіть пальцем — лінія тримає ${S.angle45 ? "90° або 45°" : "90°"}. Відпустіть — точка. Дотик у ту саму точку або до приладу — кінець`;
-  else if(S.tab === "plan" && !proj.floor.fixtures.length && !proj.floor.pipes.length) t = "Додайте прилади з панелі внизу й перетягніть. Потім — «Траса»";
+  else if(S.tab === "plan" && !proj.floor.fixtures.length && !proj.floor.pipes.length) t = hasRooms() ? "Додайте прилади з панелі внизу й перетягніть. Потім — «Траса»" : "Складна кімната чи кілька кімнат — «Кімната» внизу. Або додайте прилади й «Трасу»";
   else if(S.tab === "wall" && !curWall().items.length) t = "Додайте водорозетку, змішувач чи вивід — і натисніть на нього, щоб побачити висоти";
   else if(S.sel && S.sel.kind === "wi") t = "Натисніть синю цифру H або X, щоб ввести точне значення";
   $("hint").innerHTML = t ? `<span>${esc(t)}</span>` : "";
@@ -742,7 +867,9 @@ function count(){
   if(L.heat_s || L.heat_r) h += ` · <span style="color:${SYS.heat_s.color}">Опал.: <b>${fmtM((L.heat_s || 0) + (L.heat_r || 0))}</b> м</span>`;
   if(L.sewer) h += ` · <span class="s">Кан.: <b>${fmtM(L.sewer)}</b> м</span>`;
   const q = computeBom().q, el = Object.entries(q).filter(([k]) => /^elbow_/.test(k)).reduce((n, [, v]) => n + v, 0);
-  h += ` · Кутників: <b>${el}</b> шт.`;   /* разом із підйомами на стіну — як у специфікації */
+  h += ` · Кутників: <b>${el}</b> шт.`;
+  const sl = Object.entries(q).filter(([k]) => /^sleeve_/.test(k)).reduce((n, [, v]) => n + v, 0);
+  if(sl) h += ` · <span style="color:#B25000">Гільз: <b>${sl}</b></span>`;   /* разом із підйомами на стіну — як у специфікації */
   $("count").innerHTML = h;
 }
 let toastT = 0;
@@ -757,16 +884,19 @@ function toggle45(){ S.angle45 = !S.angle45; ui(); }
 function isoRotate(){ S.isoRot = (S.isoRot + 1) % 4; ui(); }
 function viewCenter(){ const r = svg.getBoundingClientRect(); return toWorld(r.left + r.width / 2, r.top + r.height / 2); }
 function placeFix(f, x, y){
-  const b = fixBox(f), F = proj.floor;
-  const W = F.showRoom ? F.width : Math.max(F.width, 20000), D = F.showRoom ? F.depth : Math.max(F.depth, 20000);
-  f.x = Math.max(b.w / 2, Math.min(W - b.w / 2, snap(x - b.w / 2) + b.w / 2));
-  f.y = Math.max(b.h / 2, Math.min(D - b.h / 2, snap(y - b.h / 2) + b.h / 2));
+  const b = fixBox(f), F = proj.floor, cb = contentBox();
+  const free = !F.showRoom && !hasRooms();
+  const X0 = hasRooms() ? cb.x0 : 0, Y0 = hasRooms() ? cb.y0 : 0;
+  const W = free ? Math.max(F.width, 20000) : hasRooms() ? cb.x1 : F.width, D = free ? Math.max(F.depth, 20000) : hasRooms() ? cb.y1 : F.depth;
+  f.x = Math.max(X0 + b.w / 2, Math.min(W - b.w / 2, snap(x - b.w / 2) + b.w / 2));
+  f.y = Math.max(Y0 + b.h / 2, Math.min(D - b.h / 2, snap(y - b.h / 2) + b.h / 2));
 }
 function addFix(type){
   commit();
   const F = proj.floor, c = viewCenter(), d = FIX[type];
   const f = { id:uid("f"), type, catalogKey:d.key, x:0, y:0, rotation:0, hW:d.hW, hS:d.hS };
-  placeFix(f, Math.max(0, Math.min(F.width, c.x)), Math.max(0, Math.min(F.depth, c.y)));
+  const cb = contentBox();
+  placeFix(f, Math.max(cb.x0, Math.min(cb.x1, c.x)), Math.max(cb.y0, Math.min(cb.y1, c.y)));
   F.fixtures.push(f);
   S.tool = "select"; S.draft = null; S.sel = { kind:"fix", id:f.id };
   save(); ui(); toast(`${d.label}: перетягніть на місце`);
@@ -779,7 +909,8 @@ function del(){
   if(S.sel.kind === "fix") proj.floor.fixtures = proj.floor.fixtures.filter(x => x !== o);
   if(S.sel.kind === "pipe"){ const g = groupOf(o); proj.floor.pipes = proj.floor.pipes.filter(x => !g.includes(x)); }
   if(S.sel.kind === "wi") curWall().items = curWall().items.filter(x => x !== o);
-  S.sel = null; save(); ui();
+  if(S.sel.kind === "room") proj.floor.rooms = rooms().filter(x => x !== o);
+  S.sel = null; S.view = {}; save(); ui();
 }
 function pipeDiam(d){ const p = selObj(); if(!p) return; commit(); groupOf(p).forEach(x => { x.diameter = d; }); save(); ui(); }
 function setWall(i){ S.wall = i; S.sel = null; ui(); }
@@ -906,7 +1037,13 @@ function clearTab(){
 
 /* ---------- Траса: точки з вирівнюванням, подвійна траса ---------- */
 function snapTargets(){
-  const t = [], sys = MODES[S.mode].sys;
+  const t = [];
+  if(S.tool === "room"){
+    /* кути інших кімнат не «притягують» — стіни між кімнатами мають товщину; вистачає сітки 50 мм */
+    if(S.draft && S.draft.points.length >= 3) t.push(S.draft.points[0]);
+    return t;
+  }
+  const sys = MODES[S.mode].sys;
   for(const f of proj.floor.fixtures) t.push({ x:f.x, y:f.y });
   for(const p of proj.floor.pipes){
     if(!sys.includes(p.system)) continue;
@@ -935,8 +1072,14 @@ function constrain(w){
 const isTarget = p => snapTargets().some(q => Math.abs(q.x - p.x) < 1 && Math.abs(q.y - p.y) < 1);
 function pipeTap(w){
   const p = constrain(w);
-  if(!S.draft){ S.draft = { points:[p], cursor:null }; ui(); return; }
+  if(!S.draft){ S.draft = { kind:S.tool, points:[p], cursor:null }; ui(); return; }
   const pts = S.draft.points, a = pts[pts.length - 1];
+  if(S.draft.kind === "room"){
+    if(pts.length >= 3 && Math.abs(p.x - pts[0].x) < 1 && Math.abs(p.y - pts[0].y) < 1){ finish(); return; }   /* дотик у першу точку */
+    if(Math.hypot(p.x - a.x, p.y - a.y) < 1) return;
+    if(pts.length >= 2){ const b = pts[pts.length - 2]; const cross = (a.x - b.x) * (p.y - a.y) - (a.y - b.y) * (p.x - a.x), dot = (a.x - b.x) * (p.x - a.x) + (a.y - b.y) * (p.y - a.y); if(Math.abs(cross) < 1 && dot > 0) pts.pop(); }
+    pts.push(p); S.draft.cursor = null; ui(); return;
+  }
   if(Math.hypot(p.x - a.x, p.y - a.y) < 1){ finish(); return; }
   if(pts.length >= 2){
     const b = pts[pts.length - 2];
@@ -967,8 +1110,38 @@ function joinEnds(pipe){
     }
   });
 }
+const ROOM_NAMES = ["Санвузол", "Ванна", "Туалет", "Кухня", "Коридор", "Котельня", "Пральня", "Кімната"];
+function finishRoom(){
+  let pts = S.draft.points.map(q => ({ x:Math.round(q.x), y:Math.round(q.y) }));
+  if(pts.length < 3){ toast("Потрібно щонайменше 3 кути"); return; }
+  /* остання стіна теж має бути 90°/45°: якщо ні — додаємо кут */
+  const a = pts[pts.length - 1], f0 = pts[0], dx = f0.x - a.x, dy = f0.y - a.y;
+  if(Math.abs(dx) > 1 && Math.abs(dy) > 1 && Math.abs(Math.abs(dx) - Math.abs(dy)) > 1) pts.push({ x:f0.x, y:a.y });
+  if(Math.abs(polyArea(pts)) < 0.1e6){ toast("Кімната замала — перевірте точки"); return; }
+  commit();
+  const used = new Set(rooms().map(r => r.name));
+  const name = ROOM_NAMES.find(n => !used.has(n)) || `Кімната ${rooms().length + 1}`;
+  const r = { id:uid("r"), name, points:pts };
+  if(!proj.floor.rooms) proj.floor.rooms = [];
+  proj.floor.rooms.push(r);
+  S.draft = null; S.tool = "select"; S.sel = { kind:"room", id:r.id }; S.view = {};
+  save(); ui();
+  renameRoom(true);
+}
+function renameRoom(fresh){
+  const r = selObj(); if(!r || S.sel.kind !== "room") return;
+  $("sheet").innerHTML = `<h3>${fresh ? "Кімнату замкнуто — як назвати?" : "Назва кімнати"}</h3>
+    <div class="brands">${ROOM_NAMES.map(n => `<button type="button" class="chip" onclick="document.getElementById('rName').value='${n}'">${n}</button>`).join("")}</div>
+    <div class="row"><label>Назва<input id="rName" value="${esc(r.name)}" style="font-weight:700"></label></div>
+    <div class="acts"><button type="button" onclick="P.closeModal()">Залишити</button><button type="button" class="p" id="rOk">Готово</button></div>`;
+  $("modal").classList.add("open");
+  $("rOk").onclick = () => { const v = $("rName").value.trim().slice(0, 40); if(v && v !== r.name){ commit(); r.name = v; save(); } closeModal(); ui(); };
+}
+function selRoom(id){ S.sel = { kind:"room", id }; ui(); }
+function isoRoomSet(id){ S.isoRoom = id || ""; ui(); }
 function finish(){
   if(!S.draft) return;
+  if(S.draft.kind === "room"){ finishRoom(); return; }
   const pts = S.draft.points.map(q => ({ x:Math.round(q.x), y:Math.round(q.y) }));
   if(pts.length >= 2){
     commit();
@@ -1004,7 +1177,7 @@ svg.addEventListener("pointerdown", e => {
   const hit = hitEl ? { kind:hitEl.dataset.kind, id:hitEl.dataset.id, dim:hitEl.dataset.dim } : null;
   g = { mode:"tap", x0:e.clientX, y0:e.clientY, moved:false, hit, w0:toWorld(e.clientX, e.clientY), v0:{ ...getView() } };
   if(S.tab === "plan" && S.calib){ g.mode = "calib"; return; }
-  if(S.tab === "plan" && S.tool === "pipe"){ g.mode = "pipe"; if(S.draft){ S.draft.cursor = constrain(g.w0); draw(); } return; }
+  if(S.tab === "plan" && (S.tool === "pipe" || S.tool === "room")){ g.mode = "pipe"; if(S.draft){ S.draft.cursor = constrain(g.w0); draw(); } return; }
   if(S.tab === "iso" || (hit && hit.dim)) return;
   if(hit && (hit.kind === "fix" || hit.kind === "wi")){
     const o = hit.kind === "fix" ? proj.floor.fixtures.find(x => x.id === hit.id) : curWall().items.find(x => x.id === hit.id);
@@ -1096,8 +1269,10 @@ function sheetSvg(){
   const ix = M + 1540, iw = W - M - 20 - ix;
   o += `<rect x="${ix}" y="${top}" width="${iw}" height="${drawH}" fill="none" stroke="#C9D1DB" stroke-width="2"/>
     <text x="${ix + 20}" y="${top + 38}" font-size="26" font-weight="700" fill="#1C1C1E">Аксонометрична схема (ізометрія)</text>`;
+  const keepRoom = S.isoRoom; S.isoRoom = "";   /* на аркуші — усі кімнати */
   const iv = fitInto(isoBounds(), ix + 20, top + 60, iw - 40, drawH - 80);
   o += `<g transform="translate(${iv.tx} ${iv.ty}) scale(${iv.k})">${drawIso(iv.k * 0.6, true)}</g>`;
+  S.isoRoom = keepRoom;
   /* Легенда */
   const ly = top + drawH + 30;
   o += `<text x="${M + 30}" y="${ly + 30}" font-size="26" font-weight="700" fill="#1C1C1E">Умовні позначення</text>`;
@@ -1110,6 +1285,7 @@ function sheetSvg(){
   o += `<rect x="${M + 30}" y="${y2 - 12}" width="70" height="24" rx="12" fill="#1E6FE8" fill-opacity=".25" stroke="#1E6FE8" stroke-width="2"/><text x="${M + 115}" y="${y2 + 8}" font-size="22" fill="#1C1C1E">Теплоізоляція синя (ХВП)</text>`;
   o += `<rect x="${M + 30}" y="${y2 + 32}" width="70" height="24" rx="12" fill="#E5322D" fill-opacity=".25" stroke="#E5322D" stroke-width="2"/><text x="${M + 115}" y="${y2 + 52}" font-size="22" fill="#1C1C1E">Теплоізоляція червона (ГВП, опалення)</text>`;
   o += `<circle cx="${M + 65}" cy="${y2 + 90}" r="11" fill="#fff" stroke="#1C1C1E" stroke-width="3"/><text x="${M + 115}" y="${y2 + 98}" font-size="22" fill="#1C1C1E">Вивід приладу; H — висота від чистої підлоги, мм</text>`;
+  o += `<rect x="${M + 35}" y="${y2 + 122}" width="60" height="26" rx="13" fill="none" stroke="#FF9500" stroke-width="4"/><text x="${M + 115}" y="${y2 + 142}" font-size="22" fill="#1C1C1E">Гільза — прохід труби крізь стіну</text>`;
   /* Специфікація (без цін) */
   const tx = M + 760, tw = 1450, rh = 31;
   o += `<text x="${tx}" y="${ly + 30}" font-size="26" font-weight="700" fill="#1C1C1E">Специфікація матеріалів${brand !== "universal" ? ` · ${esc((sys[brand] || {}).title || brand)}` : ""}</text>`;
@@ -1267,7 +1443,7 @@ function close(){ clearTimeout(saveT); computeAll(); post({ type:"planner:save",
 /* ---------- Старт ---------- */
 window.P = { setTab, setTool, setMode, setDiam, toggle45, isoRotate, addFix, rotate, setFixH, del, pipeDiam, setWall, addWall, addWi, setXY,
   openSize, applySize, pickBg, calibStart, calibCancel, bgOpacity, bgRemove, delWall, clearTab, closeModal, finish, cancelDraft,
-  openSpec, setBrand, exportSheet, pickLib, toEstimate, toPassport, close,
+  openSpec, setBrand, renameRoom:() => renameRoom(false), selRoom, isoRoom:isoRoomSet, exportSheet, pickLib, toEstimate, toPassport, close,
   undo:() => { undo(); ui(); }, redo:() => { redo(); ui(); },
   zoomBy:f => { const r = svg.getBoundingClientRect(); zoomAt(f, r.left + r.width / 2, r.top + r.height / 2); },
   fit:() => { fitView(); draw(); },
