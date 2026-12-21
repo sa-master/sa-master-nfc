@@ -52,8 +52,20 @@ const FIX = {
   boiler:    { label:"Бойлер",          short:"Бойлер",     key:"boiler",          w:450, h:450, hW:1200, hS:null, z:[1200, 2000] },
   riser:     { label:"Стояк",           short:"Стояк",      key:"riser_110",       w:160, h:160, hW:300, hS:300, z:[0, 0] },
   radiator:  { label:"Радіатор",        short:"Радіатор",   key:"radiator",        w:800, h:100, hW:150, hS:null, z:[150, 650] },
-  towel:     { label:"Рушникосушка",    short:"Рушник.",    key:"towel_rail",      w:500, h:100, hW:600, hS:null, z:[600, 1400] }
+  towel:     { label:"Рушникосушка",    short:"Рушник.",    key:"towel_rail",      w:500, h:100, hW:600, hS:null, z:[600, 1400] },
+  mixer:     { label:"Вбудований змішувач", short:"Вбуд. змішувач", key:"mixer_concealed", w:160, h:100, hW:1100, hS:null, z:[1020, 1180] },
+  valve:     { label:"Запірно-регулюючий вузол", short:"Вузол ЗРВ", key:"heat_valve_node", w:300, h:120, hW:300, hS:null, z:[200, 450] }
 };
+/* Радіатори: тип задає розмір, висоту підключення й позицію специфікації */
+const RAD = {
+  panel:  { label:"Настінний",       short:"Радіатор",    key:"radiator_panel",   w:800,  h:100, hW:150, z:[150, 650] },
+  design: { label:"Дизайнерський",   short:"Диз. радіатор", key:"radiator_design", w:500,  h:100, hW:100, z:[100, 1800] },
+  floor:  { label:"Підлоговий",      short:"Підл. радіатор", key:"radiator_floor", w:1000, h:250, hW:50,  z:[0, 400] },
+  trench: { label:"Конвектор у підлозі", short:"Конвектор", key:"convector_trench", w:1500, h:250, hW:0,   z:[-110, 0] }
+};
+function fdef(f){ const d = FIX[f.type]; if(f.type !== "radiator") return d; const r = RAD[f.kind] || RAD.panel; return { ...d, ...r, label:`Радіатор: ${r.label.toLowerCase()}` }; }
+function fsize(f){ const d = fdef(f); return { w:f.w || d.w, h:f.d || d.h }; }
+const SIZED = ["mixer", "wc", "sink", "bath", "radiator", "towel", "collector", "boiler", "shower", "drain", "valve"];
 /* Елементи розгортки стіни */
 const WITEM = {
   wp_cold: { label:"Водорозетка ХВП", short:"Розетка ХВП", w:60, h:60, defH:550, system:"cold", diameter:16, key:d => `wallplate_${d.diameter}_12` },
@@ -88,7 +100,7 @@ function normalize(p){
   p.floor.showRoom = p.floor.showRoom !== false;
   p.floor.fixtures = (p.floor.fixtures || []).filter(f => FIX[f.type]);
   p.floor.fixtures.forEach(f => { const d = FIX[f.type]; if(f.hW === undefined) f.hW = d.hW; if(f.hS === undefined) f.hS = d.hS; });
-  p.floor.rooms = (p.floor.rooms || []).filter(r => r && Array.isArray(r.points) && r.points.length >= 3).map(r => ({ id:r.id || uid("r"), name:String(r.name || "Кімната").slice(0, 40), points:r.points }));
+  p.floor.rooms = (p.floor.rooms || []).filter(r => r && Array.isArray(r.points) && r.points.length >= 3).map(r => ({ id:r.id || uid("r"), name:String(r.name || "Кімната").slice(0, 40), points:r.points, ufh:r.ufh && r.ufh.step ? { step:r.ufh.step } : null }));
   p.floor.doors = (p.floor.doors || []).filter(d => d && Number.isFinite(d.edge) && d.width > 0);
   p.floor.pipes = (p.floor.pipes || []).filter(x => SYS[x.system] && Array.isArray(x.points) && x.points.length > 1);
   if(!p.walls.length) p.walls.push(newWall(1, p.floor.width));
@@ -126,7 +138,7 @@ function undo(){
   S.redo.push(JSON.stringify(proj)); proj = JSON.parse(S.undo.pop()); afterHistory();
 }
 function redo(){ if(!S.redo.length) return; S.undo.push(JSON.stringify(proj)); proj = JSON.parse(S.redo.pop()); afterHistory(); }
-function afterHistory(){ if(S.wall >= proj.walls.length) S.wall = proj.walls.length - 1; if(S.sel && !selObj()) S.sel = null; save(); }
+function afterHistory(){ if(S.wall >= wallList().length) S.wall = wallList().length - 1; if(S.sel && !selObj()) S.sel = null; save(); }
 
 /* ---------- Геометрія ---------- */
 function pipeGeometry(pipe){
@@ -148,7 +160,7 @@ function pipeGeometry(pipe){
 }
 function computeAll(){
   for(const p of proj.floor.pipes){ Object.assign(p, pipeGeometry(p)); p.catalogKey = p.system === "sewer" ? `sewer_pipe_${p.diameter}` : `pipe_${p.diameter}`; }
-  for(const f of proj.floor.fixtures) f.catalogKey = FIX[f.type].key;
+  for(const f of proj.floor.fixtures) f.catalogKey = fdef(f).key;
   for(const w of proj.walls) for(const it of w.items) it.catalogKey = WITEM[it.type].key(it);
 }
 /* Паралельна лінія (зміщення з «косим» з'єднанням у кутах — працює для 90° і 45°) */
@@ -199,6 +211,38 @@ function contentBox(){
   return { x0, y0, x1, y1 };
 }
 const WALL_T = 100;   /* умовна товщина стіни на кресленні */
+/* ---------- Тепла підлога (по кімнаті) ---------- */
+const UFH_LOOP = 90000;   /* мм труби на один контур, не більше */
+function ufhCalc(r){
+  if(!r || !r.ufh) return null;
+  let area = Math.abs(polyArea(r.points)) / 1e6;
+  for(const f of proj.floor.fixtures){
+    if(!["bath", "wc", "collector", "shower"].includes(f.type) && !(f.type === "radiator" && (f.kind === "floor" || f.kind === "trench"))) continue;
+    if(!inPoly({ x:f.x, y:f.y }, r.points)) continue;
+    const b = fixBox(f); area -= b.w * b.h / 1e6;
+  }
+  area = Math.max(0, area);
+  const col = proj.floor.fixtures.find(f => f.type === "collector"), c = polyLabelPt(r.points);
+  const lead = col ? 2 * (Math.abs(col.x - c.x) + Math.abs(col.y - c.y)) : 0;
+  const len = area * 1e6 / r.ufh.step + lead;
+  let perim = 0; r.points.forEach((p, i) => { const q = r.points[(i + 1) % r.points.length]; perim += Math.hypot(q.x - p.x, q.y - p.y); });
+  return { area, len, perim, loops:Math.max(1, Math.ceil(len / UFH_LOOP)), lead };
+}
+function ufhSvg(r, k){
+  const s = 1 / k, st = r.ufh.step, xs = r.points.map(p => p.x), ys = r.points.map(p => p.y);
+  const x0 = Math.min(...xs) + 100, x1 = Math.max(...xs) - 100, y0 = Math.min(...ys) + 100, y1 = Math.max(...ys) - 100;
+  let d = "", i = 0;
+  for(let y = y0; y <= y1; y += st, i++) d += i ? `${i % 2 ? `H${x1}` : `H${x0}`}V${Math.min(y + st, y1)}` : `M${x0} ${y}H${x1}V${Math.min(y + st, y1)}`;
+  const id = "uf" + r.id;
+  return `<clipPath id="${id}"><polygon points="${r.points.map(p => `${p.x},${p.y}`).join(" ")}"/></clipPath><path d="${d}" clip-path="url(#${id})" fill="none" stroke="#E8590C" stroke-opacity=".55" stroke-width="${Math.max(16, 1.2 * s)}"/>`;
+}
+function setUfh(v){
+  const r = selObj(); if(!r || S.sel.kind !== "room") return;
+  commit();
+  if(v === "off") r.ufh = null; else r.ufh = { step:+v || 150 };
+  save(); ui();
+  const u = ufhCalc(r); if(u) toast(`Тепла підлога: ${u.area.toFixed(1).replace(".", ",")} м² · труба ≈ ${fmtM(u.len)} м · контурів: ${u.loops}`, 3200);
+}
 /* ---------- Двері / проєми ---------- */
 const doors = () => proj.floor.doors || (proj.floor.doors = []);
 function doorPoly(d){
@@ -223,6 +267,19 @@ function doorSvg(d, k, exp){
   const t0 = -T, t1 = d.room ? T : 4;
   let o = `<g data-kind="door" data-id="${d.id}">`;
   o += `<polygon points="${q(a, t0)} ${q(b, t0)} ${q(b, t1)} ${q(a, t1)}" fill="${exp ? "#fff" : "#F7F9FC"}"/>`;
+  if(d.kind === "window"){
+    if(sel) o += `<path d="M${a.x} ${a.y}L${b.x} ${b.y}" stroke="#0A84FF" stroke-opacity=".3" stroke-width="${T * 2 + 14 * s}"/>`;
+    [t0, (t0 + t1) / 2 - (d.room ? 0 : 0), t1].forEach((t, i) => { o += `<path d="M${q(a, t)}L${q(b, t)}" stroke="${i === 1 ? "#5AC8FA" : col}" stroke-width="${(i === 1 ? 2.4 : 1.3) * s}"/>`; });
+    o += `<path d="M${q(a, t0)}L${q(a, t1)}M${q(b, t0)}L${q(b, t1)}" stroke="${col}" stroke-width="${1.5 * s}"/>`;
+    if(!exp) o += `<polygon points="${q(a, t0 - 60)} ${q(b, t0 - 60)} ${q(b, t1 + 60)} ${q(a, t1 + 60)}" fill="transparent"/>`;
+    o += `</g>`;
+    const lab = { x:(a.x + b.x) / 2 - n.x * (T + 18 * s), y:(a.y + b.y) / 2 - n.y * (T + 18 * s) };
+    const vert = Math.abs(u.y) > Math.abs(u.x), txt = `${Math.round(w)}`, tw = (txt.length * 7.5 + 14) * s;
+    if(sel) o += `<g data-dim="dw" transform="translate(${lab.x} ${lab.y})${vert ? " rotate(-90)" : ""}"><rect x="${-tw / 2 - 4 * s}" y="${-13 * s}" width="${tw + 8 * s}" height="${26 * s}" rx="${6 * s}" fill="#0A84FF"/><text y="${4.5 * s}" font-size="${12.5 * s}" font-weight="800" text-anchor="middle" fill="#fff">${txt}</text></g>`;
+    else if(k * w > 40) o += label(lab.x, lab.y + (vert ? 0 : 4 * s), d.full ? `${txt} · в підлогу` : `${txt} · підв. ${d.sill}`, k, { size:9.5, color:"#3A3F47", rot:vert ? -90 : 0 });
+    if(sel && G.off * k > 40){ const c = { x:G.p.x - n.x * (T + 18 * s), y:G.p.y - n.y * (T + 18 * s) }; o += dim(c.x, c.y, c.x + u.x * G.off, c.y + u.y * G.off, `${Math.round(G.off)}`, k, { edit:"do" }); }
+    return o;
+  }
   const H = d.flip ? b : a, E = d.flip ? a : b, dir = d.out ? -1 : 1;
   const tip = { x:H.x + n.x * w * dir, y:H.y + n.y * w * dir };
   const sweep = ((tip.x - H.x) * (E.y - H.y) - (tip.y - H.y) * (E.x - H.x)) > 0 ? 1 : 0;
@@ -250,17 +307,25 @@ function nearestEdge(w){
   for(const [id, P] of polys) P.forEach((p, i) => { const q = P[(i + 1) % P.length], r = distToSeg(w, p, q); if(!best || r.d < best.d) best = { room:id, edge:i, d:r.d, t:r.t, L:Math.hypot(q.x - p.x, q.y - p.y) }; });
   return best;
 }
-function addDoor(){
+function addDoor(kind){
+  const win = kind === "window";
   const e = nearestEdge(S.sel && S.sel.kind === "room" ? polyLabelPt(selObj().points) : viewCenter());
   if(!e){ toast("Спершу задайте кімнату — «Кімната» або розміри"); return; }
   commit();
-  const width = Math.min(800, Math.max(300, e.L - 100)), d = { id:uid("d"), room:e.room, edge:e.edge, off:snap(Math.max(0, e.L * e.t - width / 2)), width, flip:false, out:false };
+  const width = Math.min(win ? 1200 : 800, Math.max(300, e.L - 100)), d = { id:uid("d"), room:e.room, edge:e.edge, off:snap(Math.max(0, e.L * e.t - width / 2)), width, flip:false, out:false };
+  if(win){ d.kind = "window"; d.sill = 850; d.height = 1500; }
+  /* не накладати на інший проєм тієї ж стіни: ставимо поруч, якщо є місце */
+  const busy = doors().filter(o => (o.room || "") === (d.room || "") && o.edge === d.edge).map(o => [o.off, o.off + o.width]);
+  const hit = () => busy.some(([x0, x1]) => d.off < x1 + 100 && d.off + d.width > x0 - 100);
+  if(hit()){ const cand = busy.map(([, x1]) => x1 + 200).concat(busy.map(([x0]) => x0 - 200 - d.width)).filter(x => x >= 0 && x + d.width <= e.L); for(const c of cand){ d.off = snap(c); if(!hit()) break; } }
   doors().push(d); S.tool = "select"; S.draft = null; S.sel = { kind:"door", id:d.id };
-  save(); ui(); toast("Двері: перетягніть уздовж стіни, синя цифра — ширина проєму");
+  save(); ui(); toast(`${win ? "Вікно" : "Двері"}: перетягніть уздовж стіни, синя цифра — ширина проєму`);
 }
 function setDoor(k, v){
   const d = selObj(); if(!d || S.sel.kind !== "door") return;
   if(k === "flip" || k === "out"){ commit(); d[k] = !d[k]; save(); ui(); return; }
+  if(k === "full"){ commit(); d.full = !d.full; save(); ui(); return; }
+  if(k === "sill" || k === "height"){ const n = numIn(v); if(!Number.isFinite(n) || n < 0 || n > 4000){ ctx(); return; } commit(); d[k] = n; d.full = false; save(); ui(); return; }
   const n = numIn(v); if(!Number.isFinite(n) || n < (k === "width" ? 300 : 0) || n > 5000){ toast(k === "width" ? "Ширина проєму — від 300 мм" : "Вкажіть мм"); ctx(); return; }
   commit(); d[k] = n;
   const G = doorGeo(d); if(G){ d.width = Math.min(d.width, Math.round(G.L)); d.off = Math.max(0, Math.min(Math.round(G.L - d.width), d.off)); }
@@ -287,13 +352,13 @@ function sleeves(){
     }
     hits.sort((u, v) => u.at - v.at);
     let last = -1e9;
-    const gaps = doors().map(doorGeo).filter(Boolean);
+    const gaps = doors().filter(d => d.kind !== "window").map(doorGeo).filter(Boolean);
     for(const h of hits){ if(gaps.some(G => distToSeg(h, G.a, G.b).d < 5)) continue; if(h.at - last > WALL_T * 2.5){ out.push({ ...h, d:p.diameter, system:p.system, n:1 }); last = h.at; } else { const o = out[out.length - 1]; o.x = (o.x + h.x) / 2; o.y = (o.y + h.y) / 2; } }
   }
   return out;
 }
 
-function fixBox(f){ const d = FIX[f.type], r = f.rotation % 180 !== 0; return { w:r ? d.h : d.w, h:r ? d.w : d.h }; }
+function fixBox(f){ const d = fsize(f), r = f.rotation % 180 !== 0; return { w:r ? d.h : d.w, h:r ? d.w : d.h }; }
 /* Кінець труби біля приладу (у його габариті + 80 мм) */
 function fixtureAt(pt){
   let best = null, bd = Infinity;
@@ -333,14 +398,25 @@ const GEN = [
   [/^installation_wc$/, () => "Інсталяція для підвісного унітазу", "шт", "Інсталяції, трапи, змішувачі"],
   [/^shower_drain$/, () => "Душовий трап", "шт", "Інсталяції, трапи, змішувачі"],
   [/^mixer_concealed$/, () => "Вбудований змішувач (прихована частина)", "шт", "Інсталяції, трапи, змішувачі"],
+  [/^radiator_panel$/, () => "Радіатор настінний (панельний)", "шт", "Опалення"],
+  [/^radiator_design$/, () => "Радіатор дизайнерський", "шт", "Опалення"],
+  [/^radiator_floor$/, () => "Радіатор підлоговий", "шт", "Опалення"],
+  [/^convector_trench$/, () => "Конвектор внутрішньопідлоговий", "шт", "Опалення"],
+  [/^heat_valve_node$/, () => "Запірно-регулюючий вузол (трійникова система)", "шт", "Опалення"],
+  [/^ufh_pipe_16$/, () => "Труба для теплої підлоги PE-Xa / PE-RT 16×2,0", "м", "Тепла підлога"],
+  [/^ufh_insulation$/, () => "Теплоізоляційні мати під теплу підлогу", "м²", "Тепла підлога"],
+  [/^ufh_damper$/, () => "Демпферна стрічка", "м", "Тепла підлога"],
+  [/^ufh_collector_(\d+)$/, m => `Колектор теплої підлоги на ${m[1]} контур(и)`, "шт", "Тепла підлога"],
+  [/^ufh_mixing$/, () => "Змішувальний вузол теплої підлоги", "шт", "Тепла підлога"],
+  [/^ufh_adapter_16$/, () => "Євроконус 16×2,0 на колектор теплої підлоги", "шт", "Тепла підлога"],
   [/^sleeve_(\d+)$/, m => `Гільза для проходу труби Ø${m[1]} крізь стіну`, "шт", "Гільзи"]
 ];
-const CATS = ["Труби", "Теплоізоляція", "Фітинги", "Гільзи", "Підключення приладів", "Колектор", "Каналізація", "Інсталяції, трапи, змішувачі"];
+const CATS = ["Труби", "Теплоізоляція", "Фітинги", "Гільзи", "Підключення приладів", "Колектор", "Каналізація", "Опалення", "Тепла підлога", "Інсталяції, трапи, змішувачі"];
 function genItem(key){
   for(const [re, name, unit, cat] of GEN){ const m = key.match(re); if(m) return { name:name(m), unit, cat }; }
   return { name:key, unit:"шт", cat:"Фітинги" };
 }
-const BRAND_FREE = /^(sewer_|insul_|installation_|shower_|mixer_|sleeve_|collector_cabinet)/;   /* бренд не залежить від системи труб */
+const BRAND_FREE = /^(sewer_|insul_|installation_|shower_|mixer_|sleeve_|collector_cabinet|radiator_|convector_|heat_valve|ufh_)/;   /* бренд не залежить від системи труб */
 function libSystems(){ return (S.lib && S.lib.systems) || { universal:{ title:"Універсальна", currency:"UAH", items:{} } }; }
 function itemInfo(key, brand){
   const g = genItem(key), sys = libSystems(), b = sys[brand] || sys.universal || {};
@@ -383,6 +459,7 @@ function computeBom(){
         }
         if(fx.type === "drain"){ return; }   /* трап має власний вихід */
         if(H > 0){ len += H; add(water ? `elbow_90_${p.diameter}` : `sewer_bend_87_${p.diameter}`); }   /* підйом із підлоги на стіну */
+        if(fx.type === "valve" || fx.type === "mixer") return;   /* у змішувача — власні вхідні патрубки */   /* вузол має власні з'єднання */
         if(water) add(fx.type === "radiator" || fx.type === "towel" ? `rad_conn_${p.diameter}` : `wallplate_${p.diameter}_12`);
         return;
       }
@@ -420,7 +497,17 @@ function computeBom(){
   const wc = Math.max(cnt("wc"), wi("frame")); if(wc) q.installation_wc = wc;
   if(cnt("drain")) q.shower_drain = cnt("drain");
   if(cnt("collector")) q.collector_cabinet = cnt("collector");
-  if(wi("mixer")) q.mixer_concealed = wi("mixer");
+  F.fixtures.forEach(f => { if(f.type === "radiator" || f.type === "valve") add(fdef(f).key); });
+  /* Тепла підлога */
+  for(const r of rooms()){
+    const u = ufhCalc(r); if(!u) continue;
+    q.ufh_pipe_16 = (q.ufh_pipe_16 || 0) + Math.ceil(u.len / 1000 * (1 + res));
+    q.ufh_insulation = (q.ufh_insulation || 0) + Math.ceil(u.area * 1.05);
+    q.ufh_damper = (q.ufh_damper || 0) + Math.ceil(u.perim / 1000 * 1.05);
+    q.ufh_loop = (q.ufh_loop || 0) + u.loops;
+  }
+  if(q.ufh_loop){ add(`ufh_collector_${q.ufh_loop}`); q.ufh_mixing = 1; q.ufh_adapter_16 = q.ufh_loop * 2; delete q.ufh_loop; }
+  if(wi("mixer") || cnt("mixer")) q.mixer_concealed = Math.max(wi("mixer"), cnt("mixer"));
   const wpWall = {};
   proj.walls.forEach(w => w.items.forEach(x => { if(x.type === "wp_cold" || x.type === "wp_hot"){ const k = `wallplate_${x.diameter || 16}_12`; wpWall[k] = (wpWall[k] || 0) + 1; } }));
   for(const [k, n] of Object.entries(wpWall)) q[k] = Math.max(q[k] || 0, n);
@@ -467,7 +554,66 @@ function zoomAt(f, cx, cy){
   const px = cx - r.left, py = cy - r.top;
   setView({ k, tx:px - (px - v.tx) * f, ty:py - (py - v.ty) * f }); draw();
 }
-const curWall = () => proj.walls[S.wall] || proj.walls[0];
+/* Розгортки: кожна стіна кімнати (або прямокутника) — окрема розгортка, прилади й виводи беруться з плану */
+const WGEO = new Map();
+function autoWalls(){
+  const polys = hasRooms() ? rooms().map(r => [r.id, r.name, r.points]) : proj.floor.showRoom ? [["", "Кімната", doorPoly({ room:"" })]] : [];
+  const out = [];
+  for(const [rid, name, P] of polys){
+    let n = 0;
+    P.forEach((p, i) => {
+      const q = P[(i + 1) % P.length], L = Math.round(Math.hypot(q.x - p.x, q.y - p.y)); if(L < 300) return;
+      const u = { x:(q.x - p.x) / L, y:(q.y - p.y) / L }; let nn = { x:-u.y, y:u.x };
+      const m = { x:(p.x + q.x) / 2, y:(p.y + q.y) / 2 }; if(!inPoly({ x:m.x + nn.x * 40, y:m.y + nn.y * 40 }, P)) nn = { x:-nn.x, y:-nn.y };
+      /* дивимося на стіну зсередини кімнати: ліворуч — той кут, що ліворуч від глядача */
+      const flip = (u.x * nn.y - u.y * nn.x) < 0;
+      out.push({ key:`${rid}:${i}`, room:rid, edge:i, name:`${name} · стіна ${++n}`, length:L, p:flip ? q : p, q:flip ? p : q, u:flip ? { x:-u.x, y:-u.y } : u, n:nn });
+    });
+  }
+  return out;
+}
+function wallList(){
+  const A = autoWalls(), keys = new Set(A.map(a => a.key));
+  proj.walls = proj.walls.filter(w => !w.auto || keys.has(w.auto) || w.items.length);
+  const res = A.map(a => {
+    let w = proj.walls.find(x => x.auto === a.key);
+    if(!w){ w = { id:uid("w"), auto:a.key, name:a.name, length:a.length, height:2700, items:[] }; proj.walls.push(w); }
+    w.name = a.name; w.length = a.length; WGEO.set(w.id, a);
+    return w;
+  });
+  const manual = proj.walls.filter(w => !w.auto && (w.keep || w.items.length || !A.length));
+  const all = res.concat(manual);
+  if(!all.length){ const w = newWall(1, proj.floor.width); w.keep = true; proj.walls.push(w); all.push(w); }
+  return all;
+}
+const curWall = () => { const L = wallList(); return L[S.wall] || L[0]; };
+/* Прилади з плану, що стоять біля цієї стіни */
+function wallFixtures(W){
+  const G = WGEO.get(W.id); if(!G) return [];
+  const out = [];
+  for(const f of proj.floor.fixtures){
+    if(f.type === "riser") continue;
+    const b = fixBox(f), dx = f.x - G.p.x, dy = f.y - G.p.y;
+    const t = dx * G.u.x + dy * G.u.y, dist = dx * G.n.x + dy * G.n.y;
+    const half = Math.abs(G.n.x) * b.w / 2 + Math.abs(G.n.y) * b.h / 2, wid = Math.abs(G.u.x) * b.w + Math.abs(G.u.y) * b.h;
+    if(dist < -50 || dist - half > 250 || t < -wid / 2 || t > G.length + wid / 2) continue;
+    if(G.room){ const r = rooms().find(x => x.id === G.room); if(r && !inPoly({ x:f.x, y:f.y }, r.points)) continue; }
+    const sys = new Set();
+    for(const p of proj.floor.pipes) [p.points[0], p.points[p.points.length - 1]].forEach(pt => { if(fixtureAt(pt) === f) sys.add(p.system); });
+    out.push({ f, x:Math.round(t), wid:Math.round(wid), sys });
+  }
+  return out;
+}
+/* Вікна й двері цієї стіни */
+function wallOpenings(W){
+  const G = WGEO.get(W.id); if(!G) return [];
+  return doors().filter(d => (d.room || "") === G.room && d.edge === G.edge).map(d => {
+    const g = doorGeo(d); if(!g) return null;
+    const ta = (g.a.x - G.p.x) * G.u.x + (g.a.y - G.p.y) * G.u.y, tb = (g.b.x - G.p.x) * G.u.x + (g.b.y - G.p.y) * G.u.y;
+    const win = d.kind === "window";
+    return { d, x0:Math.min(ta, tb), x1:Math.max(ta, tb), z0:win ? (d.full ? 0 : d.sill) : 0, z1:win ? (d.full ? W.height : Math.min(W.height, d.sill + d.height)) : Math.min(W.height, 2100), win };
+  }).filter(Boolean);
+}
 function selObj(){
   if(!S.sel) return null;
   if(S.sel.kind === "fix") return proj.floor.fixtures.find(x => x.id === S.sel.id);
@@ -610,7 +756,7 @@ function callout(x, y, dx, dy, text, k, col){
 
 /* ---------- 2D план ---------- */
 function fixShape(f, k, selected){
-  const d = FIX[f.type], s = 1 / k, w = d.w, h = d.h;
+  const d = fdef(f), sz = fsize(f), s = 1 / k, w = sz.w, h = sz.h;
   const st = `stroke="${selected ? "#0A84FF" : "#3A3F47"}" stroke-width="${(selected ? 2.4 : 1.5) * s}"`;
   switch(f.type){
     case "collector": return `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="8" fill="#FFF7E6" ${st}/>${[-180, -60, 60, 180].map(x => `<circle cx="${x}" cy="0" r="22" fill="none" ${st}/>`).join("")}`;
@@ -621,7 +767,13 @@ function fixShape(f, k, selected){
     case "drain": return `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="8" fill="#EEF3F9" ${st}/><path d="M${-w / 2 + 30} -30H${w / 2 - 30}M${-w / 2 + 30} 0H${w / 2 - 30}M${-w / 2 + 30} 30H${w / 2 - 30}" ${st}/>`;
     case "boiler": return `<circle r="${w / 2}" fill="#FFF1F0" ${st}/><circle r="${w / 2 - 60}" fill="none" ${st}/>`;
     case "riser": return `<circle r="${w / 2}" fill="#E4E7EB" ${st}/><circle r="${w / 2 - 25}" fill="none" ${st}/>`;
-    case "radiator": return `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="10" fill="#FFF4EC" ${st}/>${[-0.3, -0.1, 0.1, 0.3].map(f => `<path d="M${w * f} ${-h / 2}V${h / 2}" ${st}/>`).join("")}`;
+    case "mixer": return `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="12" fill="#F5F7FA" ${st}/><circle cx="0" cy="0" r="${Math.min(w, h) / 2 - 15}" fill="#fff" ${st}/>`;
+    case "valve": return `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="10" fill="#FFF4EC" ${st}/><path d="M${-w / 2 + 40} 0H${w / 2 - 40}" ${st}/><path d="M-40 -35L40 35M-40 35L40 -35" ${st}/><path d="M-40 -35V35M40 -35V35" ${st}/>`;
+    case "radiator":
+      if(f.kind === "trench") return `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="6" fill="#FFF4EC" ${st} stroke-dasharray="${8 * s} ${5 * s}"/>${Array.from({ length:Math.max(3, Math.floor(w / 60)) }, (_, i) => `<path d="M${-w / 2 + 30 + i * 60} ${-h / 2 + 30}V${h / 2 - 30}" ${st}/>`).join("")}`;
+      if(f.kind === "design") return `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="${h / 2}" fill="#FFF4EC" ${st}/>${[-0.35, -0.2, -0.05, 0.1, 0.25].map(q => `<circle cx="${w * q + w * 0.05}" cy="0" r="${h / 4}" fill="none" ${st}/>`).join("")}`;
+      if(f.kind === "floor") return `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="16" fill="#FFE3CC" ${st}/>${[-0.3, -0.1, 0.1, 0.3].map(q => `<path d="M${w * q} ${-h / 2}V${h / 2}" ${st}/>`).join("")}`;
+      return `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="10" fill="#FFF4EC" ${st}/>${[-0.3, -0.1, 0.1, 0.3].map(f => `<path d="M${w * f} ${-h / 2}V${h / 2}" ${st}/>`).join("")}`;
     case "towel": return `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="30" fill="#FFF4EC" ${st}/><path d="M${-w / 2 + 60} 0H${w / 2 - 60}" ${st}/>`;
   }
   return "";
@@ -708,11 +860,12 @@ function drawPlan(k, exp){
     out += dim(0, -t - 90, F.width, -t - 90, `${F.width}`, k, { color:"#3A3F47" });
     out += dim(-t - 90, 0, -t - 90, F.depth, `${F.depth}`, k, { color:"#3A3F47" });
   }
+  for(const r of rooms()) if(r.ufh) out += ufhSvg(r, k);
   for(const d of doors()) out += doorSvg(d, k, exp);
   for(const f of F.fixtures){
     const sel = !exp && S.sel && S.sel.kind === "fix" && S.sel.id === f.id;
     out += `<g data-kind="fix" data-id="${f.id}" transform="translate(${f.x} ${f.y}) rotate(${f.rotation})">${fixShape(f, k, sel)}</g>`;
-    out += label(f.x, f.y + fixBox(f).h / 2 + 16 * s, FIX[f.type].short, k, { size:10.5 });
+    out += label(f.x, f.y + fixBox(f).h / 2 + 16 * s, fdef(f).short, k, { size:10.5 });
   }
   const order = ["sewer", "heat_r", "heat_s", "cold", "hot"];
   F.pipes.slice().sort((a, c) => order.indexOf(a.system) - order.indexOf(c.system)).forEach(p => { out += pipeSvg(p, k, exp); });
@@ -775,7 +928,7 @@ function isoBounds(){
   return { x:x0 - 250, y:y0 - 200, w:Math.max(...xs) - x0 + 500, h:Math.max(...ys) - y0 + 400 };
 }
 function footprint(f, part){
-  const d = FIX[f.type]; let x0 = -d.w / 2, y0 = -d.h / 2, x1 = d.w / 2, y1 = d.h / 2;
+  const d = fsize(f); let x0 = -d.w / 2, y0 = -d.h / 2, x1 = d.w / 2, y1 = d.h / 2;
   if(f.type === "wc" && part === "frame") y1 = y0 + 160;
   if(f.type === "wc" && part === "bowl"){ y0 = -d.h / 2 + 160; x0 = -180; x1 = 180; }
   const a = f.rotation * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
@@ -831,9 +984,9 @@ function drawIso(k, exp){
   }
   /* прилади — від дальніх до ближніх */
   const fx = F.fixtures.slice().sort((a, b) => { const ra = isoRotPt(a.x, a.y), rb = isoRotPt(b.x, b.y); return (ra.x + ra.y) - (rb.x + rb.y); });
-  const fill = { collector:"#FFE8B3", wc:"#E6ECF3", sink:"#FFFFFF", bath:"#FFFFFF", shower:"#E6ECF3", drain:"#C9D1DB", boiler:"#FFD9D6", radiator:"#FFE3CC", towel:"#FFE3CC" };
+  const fill = { collector:"#FFE8B3", wc:"#E6ECF3", sink:"#FFFFFF", bath:"#FFFFFF", shower:"#E6ECF3", drain:"#C9D1DB", boiler:"#FFD9D6", radiator:"#FFE3CC", towel:"#FFE3CC", valve:"#FFE3CC", mixer:"#F5F7FA" };
   for(const f of fx){
-    const d = FIX[f.type];
+    const d = fdef(f);
     if(f.type === "riser"){
       const a = iso(f.x, f.y, 0), b = iso(f.x, f.y, WALL_H);
       out += `<path d="M${P2(a)}L${P2(b)}" stroke="#7A828C" stroke-width="${110}" stroke-opacity=".55" stroke-linecap="butt"/>`;
@@ -904,6 +1057,44 @@ function drawWall(k, exp, wall){
   out += dim(0, -W.height - 110, W.length, -W.height - 110, `${W.length}`, k, { color:"#3A3F47" });
   out += dim(W.length + 120, 0, W.length + 120, -W.height, `${W.height}`, k, { color:"#3A3F47" });
   out += label(W.length / 2, -W.height - 190, W.name, k, { size:13, weight:850 });
+  /* вікна й двері */
+  for(const o of wallOpenings(W)){
+    out += `<rect x="${o.x0}" y="${-o.z1}" width="${o.x1 - o.x0}" height="${o.z1 - o.z0}" fill="${o.win ? "rgba(90,200,250,.18)" : "rgba(154,163,174,.12)"}" stroke="#3A3F47" stroke-width="${1.3 * s}"/>`;
+    if(o.win) out += `<path d="M${(o.x0 + o.x1) / 2} ${-o.z1}V${-o.z0}" stroke="#3A3F47" stroke-width="${0.8 * s}"/>`;
+    else out += `<path d="M${o.x0} ${-o.z1}L${(o.x0 + o.x1) / 2} 0L${o.x1} ${-o.z1}" fill="none" stroke="#3A3F47" stroke-width="${0.8 * s}" stroke-dasharray="${5 * s} ${4 * s}"/>`;
+    out += label((o.x0 + o.x1) / 2, -o.z1 + 18 * s, o.win ? (o.d.full ? "Вікно в підлогу" : `Вікно · підв. ${o.z0}`) : "Двері", k, { size:10, color:"#5A616B" });
+  }
+  /* прилади з плану й виводи з висотами (сині цифри — натиснути, щоб змінити) */
+  const fl = wallFixtures(W);
+  fl.forEach(({ f, x, wid, sys }, i) => {
+    const d = fdef(f), sel = !exp && S.sel && S.sel.kind === "fix" && S.sel.id === f.id;
+    const z0 = Math.max(0, d.z[0]), z1 = Math.max(z0 + 20, d.z[1]);
+    const stc = sel ? "#0A84FF" : "#3A3F47";
+    out += `<g data-kind="fix" data-id="${f.id}"><rect x="${x - wid / 2}" y="${-z1}" width="${wid}" height="${z1 - z0}" rx="12" fill="${sel ? "rgba(10,132,255,.08)" : "rgba(230,236,243,.75)"}" stroke="${stc}" stroke-width="${(sel ? 2.4 : 1.3) * s}"/></g>`;
+    out += label(x, -z1 - 12 * s, d.short, k, { size:10.5 });
+    const outs = [];
+    const hasW = d.hW != null && f.type !== "drain", hasS = d.hS != null && f.type !== "drain" && f.type !== "riser";
+    const water = ["cold", "hot", "heat_s", "heat_r"].filter(x => sys.has(x));
+    if(hasW){
+      const list = water.length ? water : (f.type === "radiator" || f.type === "towel" || f.type === "valve" ? ["heat_s", "heat_r"] : ["cold", "hot"]);
+      list.forEach((sy, j) => outs.push({ sy, x:x + (j - (list.length - 1) / 2) * 150, z:f.hW, key:"hW", planned:!sys.has(sy) }));
+    }
+    if(hasS && (sys.has("sewer") || !water.length)) outs.push({ sy:"sewer", x:x + (hasW ? 0 : 0), z:f.hS, key:"hS", planned:!sys.has("sewer") });
+    outs.forEach(o => {
+      const col = SYS[o.sy].color, r = o.sy === "sewer" ? 45 : 30;
+      out += `<circle cx="${o.x}" cy="${-o.z}" r="${Math.max(r, 6 * s)}" fill="${o.planned ? "#fff" : col}" stroke="${col}" stroke-width="${2 * s}"/>${o.planned ? "" : `<circle cx="${o.x}" cy="${-o.z}" r="${Math.max(r * 0.4, 2.4 * s)}" fill="#fff"/>`}`;
+    });
+    /* одна мітка H на кожну висоту приладу */
+    [["hW", "H", "#0A84FF"], ["hS", "Hк", "#5A616B"]].forEach(([key, nm, col], j) => {
+      const o = outs.filter(q => q.key === key); if(!o.length) return;
+      const xr = Math.max(...o.map(q => q.x)) + 60, z = f[key], txt = `${nm} ${z}`, tw = (txt.length * 7.2 + 14) * s, lx = xr + tw / 2 + 8 * s;
+      out += `<path d="M${xr - 40} ${-z}H${lx - tw / 2}" stroke="${col}" stroke-width="${0.9 * s}"/>`;
+      if(exp) out += label(lx, -z + 4 * s, txt, k, { size:10.5, color:"#1C1C1E", weight:850 });
+      else out += `<g data-dim="fh:${f.id}:${key}" transform="translate(${lx} ${-z})"><rect x="${-tw / 2}" y="${-12 * s}" width="${tw}" height="${24 * s}" rx="${6 * s}" fill="${col}"/><text y="${4.5 * s}" font-size="${12 * s}" font-weight="800" text-anchor="middle" fill="#fff">${txt}</text></g>`;
+    });
+    /* відстань від лівого кута до осі приладу */
+    if(sel || exp){ const yy = 120 + (exp ? (i % 2) * 90 : 0); out += dim(0, yy, x, yy, `X ${x}`, k, { edit:exp ? "" : `fx:${f.id}`, color:exp ? "#3A3F47" : "#0A84FF" }); }
+  });
   for(const it of W.items){
     const sel = !exp && S.sel && S.sel.kind === "wi" && S.sel.id === it.id;
     out += `<g data-kind="wi" data-id="${it.id}">${witemShape(it, k, sel)}</g>`;
@@ -950,6 +1141,8 @@ const ICON = {
   sew50:'<circle cx="12" cy="12" r="5" fill="#7A828C" stroke="none"/><circle cx="12" cy="12" r="2.4" fill="#fff" stroke="none"/>',
   sew110:'<circle cx="12" cy="12" r="8" fill="#7A828C" stroke="none"/><circle cx="12" cy="12" r="4" fill="#fff" stroke="none"/>',
   rot:'<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/>',
+  valve:'<path d="M3 12h18"/><path d="M8 7l8 10M8 17l8-10M8 7v10M16 7v10"/>',
+  window:'<path d="M3 9h18M3 15h18M3 9v6M21 9v6M12 9v6"/>',
   door:'<path d="M3 20h3M18 20h3M6 20V5"/><path d="M6 5a15 15 0 0 1 12 15" stroke-dasharray="2 2.4"/>',
   room:'<path d="M3 3h12v5h6v13H3z"/><circle cx="3" cy="3" r="1.6"/><circle cx="15" cy="8" r="1.6"/>'
 };
@@ -969,6 +1162,7 @@ function ui(){
     pal += `<button type="button" class="${S.tool === "select" ? "on" : ""}" onclick="P.setTool('select')">${ic("select")}Вибір</button>`;
     pal += `<button type="button" class="${S.tool === "room" ? "on" : ""}" onclick="P.setTool('room')">${ic("room")}Кімната</button>`;
     pal += `<button type="button" onclick="P.addDoor()">${ic("door")}Двері</button>`;
+    pal += `<button type="button" onclick="P.addWindow()">${ic("window")}Вікно</button>`;
     pal += `<button type="button" class="${S.tool === "pipe" ? "on" : ""}" onclick="P.setTool('pipe')">${ic("pipe")}Траса</button><span class="sep"></span>`;
     pal += Object.entries(FIX).map(([t, d]) => `<button type="button" onclick="P.addFix('${t}')">${ic(t)}${esc(d.short)}</button>`).join("");
   }else if(S.tab === "iso"){
@@ -976,7 +1170,7 @@ function ui(){
     if(hasRooms()) pal += `<span class="sep"></span><button type="button" class="${!S.isoRoom ? "on" : ""}" onclick="P.isoRoom('')" style="width:auto;padding:0 .625rem">Усі кімнати</button>` + rooms().map(r => `<button type="button" class="${S.isoRoom === r.id ? "on" : ""}" onclick="P.isoRoom('${r.id}')" style="width:auto;padding:0 .625rem">${esc(r.name)}</button>`).join("");
     else pal += `<span class="isoNote">3D будується з плану сам: підйоми до приладів — за висотами H. Змінити H — на «2D План», натиснувши прилад.</span>`;
   }else{
-    pal += proj.walls.map((w, i) => `<button type="button" class="${i === S.wall ? "on" : ""}" onclick="P.setWall(${i})" style="width:auto;min-width:4.25rem;padding:0 .5rem;font-size:.8125rem">${esc(w.name)}</button>`).join("");
+    pal += wallList().map((w, i) => `<button type="button" class="${i === S.wall ? "on" : ""}" onclick="P.setWall(${i})" style="width:auto;min-width:4.25rem;padding:0 .5rem;font-size:.8125rem">${esc(w.name)}</button>`).join("");
     pal += `<button type="button" onclick="P.addWall()" style="font-size:.8125rem"><b style="font-size:1.25rem;line-height:1">＋</b>Стіна</button><span class="sep"></span>`;
     pal += Object.entries(WITEM).map(([t, d]) => `<button type="button" onclick="P.addWi('${t}')">${ic(t)}${esc(d.short)}</button>`).join("");
   }
@@ -996,21 +1190,33 @@ function ctx(){
     if(!n) h += `<span class="lbl" style="font-weight:600">${proj.floor.bg && S.bgImg ? "Обведіть кімнату по фото" : "Обведіть кімнату по стінах"}</span>`;
   }else if(o && S.sel.kind === "room"){
     const a = Math.abs(polyArea(o.points)) / 1e6;
-    h += `<button type="button" class="chip on" onclick="P.renameRoom()">✎ ${esc(o.name)}</button><span class="lbl">${a.toFixed(1).replace(".", ",")} м² · стін: ${o.points.length}</span><button type="button" class="chip danger" onclick="P.del()">Видалити кімнату</button>`;
+    h += `<button type="button" class="chip on" onclick="P.renameRoom()">✎ ${esc(o.name)}</button><span class="lbl">${a.toFixed(1).replace(".", ",")} м² · стін: ${o.points.length}</span><button type="button" class="chip ${o.ufh ? "on" : ""}" onclick="P.setUfh('${o.ufh ? "off" : 150}')">♨ Тепла підлога</button>`;
+    if(o.ufh) h += [100, 150, 200].map(st => `<button type="button" class="chip ${o.ufh.step === st ? "on" : ""}" onclick="P.setUfh(${st})">крок ${st}</button>`).join("");
+    h += `<button type="button" class="chip danger" onclick="P.del()">Видалити кімнату</button>`;
   }else if(o && S.sel.kind === "door"){
     const G = doorGeo(o);
+    if(o.kind === "window"){
+      h += `<span class="lbl">Вікно</span><span class="num">Ширина <input inputmode="numeric" pattern="[0-9]*" value="${Math.round(o.width)}" onchange="P.setDoor('width',this.value)" onfocus="this.select()"></span>`;
+      h += `<button type="button" class="chip ${o.full ? "on" : ""}" onclick="P.setDoor('full')">Від підлоги до стелі</button>`;
+      if(!o.full) h += `<span class="num">Підвіконня <input inputmode="numeric" pattern="[0-9]*" value="${Math.round(o.sill)}" onchange="P.setDoor('sill',this.value)" onfocus="this.select()"></span><span class="num">Висота <input inputmode="numeric" pattern="[0-9]*" value="${Math.round(o.height)}" onchange="P.setDoor('height',this.value)" onfocus="this.select()"></span>`;
+      h += `<span class="num">Від кута <input inputmode="numeric" pattern="[0-9]*" value="${Math.round(G ? G.off : o.off)}" onchange="P.setDoor('off',this.value)" onfocus="this.select()"></span><button type="button" class="chip danger" onclick="P.del()">Видалити</button>`;
+    }else{
     h += `<span class="lbl">Двері</span><span class="num">Проєм <input inputmode="numeric" pattern="[0-9]*" value="${Math.round(o.width)}" onchange="P.setDoor('width',this.value)" onfocus="this.select()"></span>`;
     h += [600, 700, 800, 900].map(w => `<button type="button" class="chip ${o.width === w ? "on" : ""}" onclick="P.setDoor('width',${w})">${w}</button>`).join("");
     h += `<span class="num">Від кута <input inputmode="numeric" pattern="[0-9]*" value="${Math.round(G ? G.off : o.off)}" onchange="P.setDoor('off',this.value)" onfocus="this.select()"></span>`;
     h += `<button type="button" class="chip" onclick="P.setDoor('flip')">⇄ Петлі</button><button type="button" class="chip" onclick="P.setDoor('out')">${o.out ? "Відчин. назовні" : "Відчин. всередину"}</button><button type="button" class="chip danger" onclick="P.del()">Видалити</button>`;
+    }
   }else if(S.tab === "plan" && S.tool === "pipe"){
     h += Object.entries(MODES).map(([m, d]) => `<button type="button" class="chip ${S.mode === m ? "on" : ""}" onclick="P.setMode('${m}')">${d.sys.map(x => `<span class="dot" style="background:${SYS[x].color}"></span>`).join("")}${d.label}</button>`).join("");
     h += `<span class="vsep"></span>` + diamsFor(S.mode).map(d => `<button type="button" class="chip ${S.diam === d ? "on" : ""}" onclick="P.setDiam(${d})">Ø${d}</button>`).join("");
     h += `<button type="button" class="chip ${S.angle45 ? "on" : ""}" onclick="P.toggle45()">${S.angle45 ? "90°+45°" : "90°"}</button>`;
     if(S.draft && S.draft.points.length) h = `<button type="button" class="chip p" onclick="P.finish()">Готово</button><button type="button" class="chip danger" onclick="P.cancelDraft()">Скасувати</button><span class="vsep"></span>` + h;
   }else if(o && S.sel.kind === "fix"){
-    const d = FIX[o.type];
-    h += `<span class="lbl">${esc(d.label)}</span><button type="button" class="chip" onclick="P.rotate()">⟳ 90°</button>`;
+    const d = fdef(o), sz = fsize(o);
+    h += `<span class="lbl">${esc(d.label)}</span>`;
+    if(o.type === "radiator") h += Object.entries(RAD).map(([k2, r]) => `<button type="button" class="chip ${(o.kind || "panel") === k2 ? "on" : ""}" onclick="P.setRad('${k2}')">${r.label}</button>`).join("");
+    if(S.tab === "plan") h += `<button type="button" class="chip" onclick="P.rotate()">⟳ 90°</button>`;
+    if(SIZED.includes(o.type)) h += `<span class="num">Ш <input inputmode="numeric" pattern="[0-9]*" value="${sz.w}" onchange="P.setFixSize('w',this.value)" onfocus="this.select()"></span><span class="num">Г <input inputmode="numeric" pattern="[0-9]*" value="${sz.h}" onchange="P.setFixSize('d',this.value)" onfocus="this.select()"></span>`;
     if(d.hW != null) h += `<span class="num">H <input inputmode="numeric" pattern="[0-9]*" value="${o.hW}" onchange="P.setFixH('hW',this.value)" onfocus="this.select()"></span>`;
     if(d.hS != null && o.type !== "drain") h += `<span class="num">Hк <input inputmode="numeric" pattern="[0-9]*" value="${o.hS}" onchange="P.setFixH('hS',this.value)" onfocus="this.select()"></span>`;
     h += `<button type="button" class="chip danger" onclick="P.del()">Видалити</button>`;
@@ -1025,6 +1231,7 @@ function ctx(){
       <span class="num">H <input inputmode="numeric" pattern="[0-9]*" value="${Math.round(o.h)}" onchange="P.setXY('h',this.value)" onfocus="this.select()"></span>
       <button type="button" class="chip danger" onclick="P.del()">Видалити</button>`;
   }
+  if(!h && S.tab === "wall"){ const L = wallList(); h = `<button type="button" class="chip" onclick="P.setWall(${S.wall - 1})">‹</button><span class="lbl">${S.wall + 1} / ${L.length} · ${esc(curWall().name)}</span><button type="button" class="chip" onclick="P.setWall(${S.wall + 1})">›</button>`; }
   if(!h && S.tab === "plan" && hasRooms()) h = rooms().map(r => `<button type="button" class="chip" onclick="P.selRoom('${r.id}')">${esc(r.name)}</button>`).join("") + `<button type="button" class="chip" onclick="P.setTool('room')">＋ Кімната</button>`;
   $("ctx").innerHTML = h || `<span class="lbl" style="font-weight:600">${S.tab === "plan" ? "Натисніть прилад або трасу, щоб змінити" : S.tab === "iso" ? "Два пальці — масштаб і зсув" : "Натисніть елемент, щоб побачити висоти"}</span>`;
 }
@@ -1036,10 +1243,11 @@ function hint(){
   else if(S.tab === "plan" && S.tool === "pipe") t = !S.draft ? `${MODES[S.mode].label}: торкніться початку траси. Пересунути креслення — двома пальцями`
     : `Ведіть пальцем — лінія тримає ${S.angle45 ? "90° або 45°" : "90°"}. Відпустіть — точка. Дотик у ту саму точку або до приладу — кінець`;
   else if(S.tab === "plan" && !proj.floor.fixtures.length && !proj.floor.pipes.length) t = hasRooms() ? "Додайте прилади з панелі внизу й перетягніть. Потім — «Траса»" : "Складна кімната чи кілька кімнат — «Кімната» внизу. Або додайте прилади й «Трасу»";
-  else if(S.tab === "wall" && !curWall().items.length) t = "Додайте водорозетку, змішувач чи вивід — і натисніть на нього, щоб побачити висоти";
+  else if(S.tab === "wall" && WGEO.get(curWall().id) && wallList().length > 1 && !S.sel) t = "Гортайте пальцем вліво/вправо — наступна стіна. Сині цифри H — натисніть, щоб змінити висоту виводу";
+  else if(S.tab === "wall" && !curWall().items.length && !wallFixtures(curWall()).length) t = "Біля цієї стіни на плані немає приладів. Можна додати водорозетку, змішувач чи вивід вручну";
   else if(S.sel && S.sel.kind === "wi") t = "Натисніть синю цифру H або X, щоб ввести точне значення";
   else if(S.tab === "plan" && S.sel && S.sel.kind === "pipe") t = "Потягніть відрізок траси (за кружечок або саму лінію) — він зсунеться паралельно, разом із парною трубою";
-  else if(S.tab === "plan" && S.sel && S.sel.kind === "door") t = "Тягніть двері вздовж стіни. Синя цифра — ширина проєму, стрілка — відстань від кута";
+  else if(S.tab === "plan" && S.sel && S.sel.kind === "door") t = `Тягніть ${selObj() && selObj().kind === "window" ? "вікно" : "двері"} вздовж стіни. Синя цифра — ширина проєму, стрілка — відстань від кута`;
   else if(S.tab === "plan" && S.sel && S.sel.kind === "room") t = "Натисніть синю цифру — точна довжина стіни. Або потягніть стіну пальцем";
   $("hint").innerHTML = t ? `<span>${esc(t)}</span>` : "";
 }
@@ -1084,6 +1292,21 @@ function addFix(type){
   save(); ui(); toast(`${d.label}: перетягніть на місце`);
 }
 function rotate(){ const f = selObj(); if(!f || S.sel.kind !== "fix") return; commit(); f.rotation = (f.rotation + 90) % 360; placeFix(f, f.x, f.y); save(); ui(); }
+function setFixX(v){
+  const f = selObj(); if(!f || S.sel.kind !== "fix") return;
+  const W = curWall(), G = WGEO.get(W.id), it = G && wallFixtures(W).find(q => q.f === f); if(!it) return;
+  const n = numIn(v); if(!Number.isFinite(n) || n < 0 || n > G.length){ toast(`Від 0 до ${G.length} мм`); return; }
+  commit(); f.x = Math.round(f.x + G.u.x * (n - it.x)); f.y = Math.round(f.y + G.u.y * (n - it.x)); save(); ui();
+}
+function setFixSize(k, v){
+  const f = selObj(); if(!f || S.sel.kind !== "fix") return;
+  const n = numIn(v); if(!Number.isFinite(n) || n < 50 || n > 4000){ toast("Розмір — від 50 до 4000 мм"); ctx(); return; }
+  commit(); f[k] = n; if(S.tab === "plan") placeFix(f, f.x, f.y); save(); ui();
+}
+function setRad(kind){
+  const f = selObj(); if(!f || f.type !== "radiator") return;
+  commit(); f.kind = kind; delete f.w; delete f.d; f.hW = RAD[kind].hW; if(S.tab === "plan") placeFix(f, f.x, f.y); save(); ui();
+}
 function setFixH(k, v){ const f = selObj(); if(!f) return; const n = numIn(v); if(!Number.isFinite(n) || n < 0 || n > 3000){ ctx(); return; } commit(); f[k] = n; save(); ui(); }
 function del(){
   const o = selObj(); if(!o) return;
@@ -1096,8 +1319,8 @@ function del(){
   S.sel = null; S.view = {}; save(); ui();
 }
 function pipeDiam(d){ const p = selObj(); if(!p) return; commit(); groupOf(p).forEach(x => { x.diameter = d; }); save(); ui(); }
-function setWall(i){ S.wall = i; S.sel = null; ui(); }
-function addWall(){ commit(); const n = proj.walls.length + 1; proj.walls.push(newWall(n, n % 2 ? proj.floor.width : proj.floor.depth)); S.wall = proj.walls.length - 1; S.sel = null; save(); ui(); }
+function setWall(i){ const n = wallList().length; S.wall = ((i % n) + n) % n; S.sel = null; ui(); }
+function addWall(){ commit(); const n = proj.walls.filter(w => !w.auto).length + 1, w = newWall(n, n % 2 ? proj.floor.width : proj.floor.depth); w.name = `Стіна ${n}`; w.keep = true; proj.walls.push(w); S.wall = Math.max(0, wallList().indexOf(w)); S.sel = null; save(); ui(); }
 function addWi(type){
   commit();
   const W = curWall(), d = WITEM[type];
@@ -1129,8 +1352,9 @@ function openSize(){
   if(S.tab === "wall"){
     const W = curWall();
     $("sheet").innerHTML = `<h3>Стіна</h3><div class="row"><label>Назва<input id="sN" value="${esc(W.name)}" style="font-weight:700"></label></div>
-      <div class="row"><label>Довжина, мм<input id="sA" inputmode="numeric" pattern="[0-9]*" value="${W.length}"></label><label>Висота, мм<input id="sB" inputmode="numeric" pattern="[0-9]*" value="${W.height}"></label></div>
-      <div class="acts">${proj.walls.length > 1 ? `<button type="button" class="danger" onclick="P.delWall()">Видалити стіну</button>` : `<button type="button" onclick="P.closeModal()">Скасувати</button>`}<button type="button" class="p" onclick="P.applySize()">Готово</button></div>`;
+      <div class="row"><label>Довжина, мм<input id="sA" inputmode="numeric" pattern="[0-9]*" value="${W.length}" ${W.auto ? "readonly" : ""}></label><label>Висота, мм<input id="sB" inputmode="numeric" pattern="[0-9]*" value="${W.height}"></label></div>
+      ${W.auto ? `<div class="sub" style="font-weight:500">Довжина береться з плану кімнати. Висота стелі — тут.</div>` : ""}
+      <div class="acts">${!W.auto && wallList().length > 1 ? `<button type="button" class="danger" onclick="P.delWall()">Видалити стіну</button>` : `<button type="button" onclick="P.closeModal()">Скасувати</button>`}<button type="button" class="p" onclick="P.applySize()">Готово</button></div>`;
   }else{
     const F = proj.floor, bg = F.bg && S.bgImg;
     $("sheet").innerHTML = `<h3>Підкладка креслення</h3>
@@ -1152,7 +1376,7 @@ function applySize(){
   const a = numIn($("sA").value), b = numIn($("sB").value);
   if(!(a >= 300 && a <= 30000 && b >= 300 && b <= 30000)){ toast("Вкажіть від 300 до 30000 мм"); return; }
   commit();
-  if(S.tab === "wall"){ const W = curWall(); W.length = a; W.height = b; const nm = $("sN").value.trim(); if(nm) W.name = nm.slice(0, 30); delete S.view["wall:" + W.id]; }
+  if(S.tab === "wall"){ const W = curWall(); if(!W.auto) W.length = a; W.height = b; const nm = $("sN").value.trim(); if(nm) W.name = nm.slice(0, 30); delete S.view["wall:" + W.id]; }
   else{ proj.floor.width = a; proj.floor.depth = b; proj.floor.showRoom = $("sR").checked; if($("sT")) proj.title = $("sT").value.trim().slice(0, 80); S.view = {}; }
   closeModal(); save(); ui();
 }
@@ -1205,8 +1429,10 @@ function calibTap(w){
 function bgOpacity(){ const b = proj.floor.bg; if(!b) return; const o = [0.3, 0.5, 0.8]; b.opacity = o[(o.indexOf(b.opacity) + 1) % o.length]; save(); openSize(); draw(); }
 function bgRemove(){ commit(); proj.floor.bg = null; S.bgImg = null; try{ localStorage.removeItem(bgKey()); }catch(e){} S.view = {}; save(); closeModal(); ui(); }
 function delWall(){
-  if(proj.walls.length < 2 || !confirm(`Видалити «${curWall().name}» разом з елементами?`)) return;
-  commit(); proj.walls.splice(S.wall, 1); S.wall = Math.max(0, S.wall - 1); S.sel = null; closeModal(); save(); ui();
+  const W = curWall();
+  if(W.auto){ toast("Ця стіна — з плану кімнати; змінюється на «2D План»"); return; }
+  if(wallList().length < 2 || !confirm(`Видалити «${W.name}» разом з елементами?`)) return;
+  commit(); proj.walls = proj.walls.filter(x => x !== W); S.wall = Math.max(0, S.wall - 1); S.sel = null; closeModal(); save(); ui();
 }
 function clearTab(){
   const wall = S.tab === "wall";
@@ -1383,7 +1609,7 @@ svg.addEventListener("pointerdown", e => {
     const d = doors().find(x => x.id === hit.id);
     if(d){ g.mode = "door"; g.obj = d; if(!S.sel || S.sel.id !== d.id){ S.sel = { kind:"door", id:d.id }; ctx(); hint(); draw(); } return; }
   }
-  if(hit && (hit.kind === "fix" || hit.kind === "wi")){
+  if(hit && ((hit.kind === "fix" && S.tab === "plan") || hit.kind === "wi")){
     const o = hit.kind === "fix" ? proj.floor.fixtures.find(x => x.id === hit.id) : curWall().items.find(x => x.id === hit.id);
     if(o){
       g.mode = "drag"; g.obj = o; g.start = hit.kind === "fix" ? { x:o.x, y:o.y } : { x:o.x, h:o.h };
@@ -1434,6 +1660,7 @@ svg.addEventListener("pointermove", e => {
     else{ const W = curWall(); g.obj.x = Math.max(0, Math.min(W.length, snap(g.start.x + ddx))); g.obj.h = Math.max(0, Math.min(W.height, snap(g.start.h - ddy))); }
     draw(); return;
   }
+  if(S.tab === "wall" && (g.mode === "tap" || g.mode === "swipe") && (g.mode === "swipe" || Math.abs(dx) > Math.abs(dy) * 1.3)){ g.mode = "swipe"; svg.style.transform = `translateX(${dx * 0.35}px)`; return; }
   g.mode = "pan";
   setView({ k:g.v0.k, tx:g.v0.tx + dx, ty:g.v0.ty + dy }); draw();
 }, { passive:false });
@@ -1444,6 +1671,7 @@ function endPtr(e){
   if(g.mode === "pinch"){ if(!ptrs.size) g = null; return; }
   const gg = g; g = null;
   if(e.type === "pointercancel"){ if(S.draft) S.draft.cursor = null; draw(); return; }
+  if(gg.mode === "swipe"){ svg.style.transform = ""; const dx = e.clientX - gg.x0; if(Math.abs(dx) > 50 && e.type !== "pointercancel") setWall(S.wall + (dx < 0 ? 1 : -1)); return; }
   if(gg.mode === "pipe"){ pipeTap(toWorld(e.clientX, e.clientY)); return; }
   if(gg.mode === "calib"){ if(!gg.moved) calibTap(toWorld(e.clientX, e.clientY)); return; }
   if(gg.mode === "drag" || gg.mode === "door"){ if(gg.committed) save(); ui(); return; }
@@ -1454,6 +1682,13 @@ function endPtr(e){
   }
   if(gg.mode === "tap" && !gg.moved && S.tab !== "iso"){
     const h = gg.hit;
+    if(h && h.dim && (h.dim.startsWith("fh:") || h.dim.startsWith("fx:"))){
+      const [t, id, key] = h.dim.split(":"), f = proj.floor.fixtures.find(x => x.id === id); if(!f) return;
+      S.sel = { kind:"fix", id }; ui();
+      if(t === "fh") askNumber(key === "hW" ? "Висота виводу води (H) від чистої підлоги" : "Висота виводу каналізації (Hк)", f[key], v => setFixH(key, v));
+      else { const W = curWall(), it = wallFixtures(W).find(q => q.f === f); askNumber("Від лівого кута стіни до осі приладу", it ? it.x : 0, v => setFixX(v)); }
+      return;
+    }
     if(h && (h.dim === "dw" || h.dim === "do")){
       const d = selObj(); if(!d || S.sel.kind !== "door") return;
       const G = doorGeo(d);
@@ -1584,7 +1819,7 @@ async function svgToPng({ xml, W, H }, scale = 1){
 }
 async function sheets(){
   const out = [{ name:"skhema-arkush.png", title:"Схема (аркуш)", blob:await svgToPng(sheetSvg()) }];
-  for(const [i, w] of proj.walls.entries()) if(w.items.length) out.push({ name:`rozgortka-${i + 1}.png`, title:`Розгортка: ${w.name}`, blob:await svgToPng(wallSheetSvg(w)) });
+  for(const [i, w] of wallList().entries()) if(w.items.length || wallFixtures(w).length) out.push({ name:`rozgortka-${i + 1}.png`, title:`Розгортка: ${w.name}`, blob:await svgToPng(wallSheetSvg(w)) });
   return out;
 }
 async function shareFiles(list){
@@ -1686,7 +1921,7 @@ function close(){ clearTimeout(saveT); computeAll(); post({ type:"planner:save",
 /* ---------- Старт ---------- */
 window.P = { setTab, setTool, setMode, setDiam, toggle45, isoRotate, addFix, rotate, setFixH, del, pipeDiam, setWall, addWall, addWi, setXY,
   openSize, applySize, pickBg, calibStart, calibCancel, bgOpacity, bgRemove, delWall, clearTab, closeModal, finish, cancelDraft,
-  openSpec, setBrand, renameRoom:() => renameRoom(false), selRoom, addDoor, setDoor, isoRoom:isoRoomSet, exportSheet, pickLib, toEstimate, toPassport, close,
+  openSpec, setBrand, renameRoom:() => renameRoom(false), selRoom, addDoor, setDoor, addWindow:() => addDoor("window"), setFixSize, setRad, setUfh, isoRoom:isoRoomSet, exportSheet, pickLib, toEstimate, toPassport, close,
   undo:() => { undo(); ui(); }, redo:() => { redo(); ui(); },
   zoomBy:f => { const r = svg.getBoundingClientRect(); zoomAt(f, r.left + r.width / 2, r.top + r.height / 2); },
   fit:() => { fitView(); draw(); },
