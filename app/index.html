@@ -1326,6 +1326,7 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
 .nextStepText small{display:block;font-size:.75rem;font-weight:600;color:var(--tm);margin-top:.125rem}
 .nextStepBtn{flex:0 0 auto;height:2.25rem;padding:0 .75rem;border-radius:.6875rem;background:rgba(10,132,255,.12);color:var(--p);font-size:.8125rem;font-weight:750;white-space:nowrap}
 .nextStepBtn.primary{background:var(--p);color:#fff}
+@media (prefers-color-scheme:dark){.nextStepBtn.primary{background:#0A84FF}}
 .projectTabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.25rem;padding:.25rem;border-radius:.875rem;background:rgba(120,120,128,.14);margin:0 0 .75rem}
 .projectTabs.two{grid-template-columns:repeat(2,minmax(0,1fr))}
 .estChips{display:flex;gap:.5rem;margin:.5rem 0 0}
@@ -3162,7 +3163,7 @@ body.positionDragging{
 .toast{
   position:fixed;
   left:50%;
-  bottom:calc(1.5rem + var(--sab));
+  bottom:calc(6rem + var(--sab));   /* вище нижнього меню й панелі «Додати / Надіслати», щоб не закривати кнопки */
   transform:translateX(-50%) translateY(1.25rem);
   background:var(--t);
   color:var(--bg);
@@ -5409,7 +5410,7 @@ body:is(.etpw-master,.etpw-pro) :is([onclick^="openSupplierRates("],[onclick^="o
 
         <div class="formGroup" style="margin-bottom:0">
           <label class="formLabel">Телефон</label>
-          <input class="formInput" id="pfPhone" placeholder="+380 97 911 18 71" inputmode="tel" autocomplete="off">
+          <input class="formInput" id="pfPhone" placeholder="+380 67 123 45 67" inputmode="tel" autocomplete="off">
         </div>
       </div>
     </div>
@@ -5509,8 +5510,8 @@ body:is(.etpw-master,.etpw-pro) :is([onclick^="openSupplierRates("],[onclick^="o
     </div>
 
     <div class="fsSection" data-pf="me">
-      <button type="button" class="addPersonButton" style="background:rgba(120,120,128,.12);color:var(--ts)" onclick="closeProfile();setTimeout(openOnboarding,200)">Пройти знайомство ще раз</button>
-      <button type="button" class="addPersonButton" style="background:rgba(120,120,128,.12);color:var(--ts);margin-top:.5rem" onclick="closeProfile();setTimeout(openGuide,200)">Як працює et.app</button>
+      <!-- «Пройти знайомство ще раз» — тепер лише всередині «Як працює et.app» (було дві схожі кнопки) -->
+      <button type="button" class="addPersonButton" style="background:rgba(120,120,128,.12);color:var(--ts)" onclick="closeProfile();setTimeout(openGuide,200)">Як працює et.app</button>
     </div>
 
     <div class="fsSection" data-pf="me" id="pfBackupSection">
@@ -6583,6 +6584,8 @@ function renderAccountBox(){
     box.innerHTML = `
       <div class="formHint" style="margin-top:0">Увійдіть, щоб об’єкти зберігались у хмарі й були на всіх ваших пристроях.</div>
       <button type="button" class="addPersonButton" onclick="openAuthScreen()">Увійти</button>`;
+    /* «Для розробника» — лише якщо вже вказано старий ключ хмари; звичайним майстрам не показуємо */
+    document.getElementById("pfDevDetails")?.classList.toggle("hidden", !(cloudRawConfig().key || cloudConfig().key));
     return;
   }
   const user = session.user || {};
@@ -13541,8 +13544,8 @@ function renderQuotePrelimBox(){
   const can = project && !quoteDraft && !isFactualStage(project) && (!getApproved(project) || materialsUnapproved(project));
   if(!can){ box.classList.add("hidden"); box.innerHTML = ""; if(!quoteDraft) quotePreliminary = false; return; }
   box.classList.remove("hidden");
-  box.innerHTML = `<label class="qpRow"><span><b>Попередній — без кнопки «Погоджую»</b><small>${quotePreliminary ? "Клієнт лише ознайомиться. Погодити зможе пізніше, коли надішлете звичайний." : "Клієнт побачить кнопки «Погоджую» і «Не підходить»."}</small></span>
-    <input type="checkbox" class="qpSw" ${quotePreliminary ? "checked" : ""} onchange="quotePreliminary=this.checked;renderQuotePreview()" aria-label="Попередній кошторис"></label>`;
+  box.innerHTML = `<label class="qpRow"><span><b>Кнопка «Погоджую» для клієнта</b><small>${quotePreliminary ? "Вимкнено: попередній кошторис, клієнт лише ознайомиться. Погодити зможе пізніше, коли надішлете звичайний." : "Клієнт побачить кнопки «Погоджую» і «Не підходить»."}</small></span>
+    <input type="checkbox" class="qpSw" ${quotePreliminary ? "" : "checked"} onchange="quotePreliminary=!this.checked;renderQuotePreview()" aria-label="Кнопка «Погоджую» для клієнта"></label>`;
 }
 function renderQuoteActBox(){
   const box = document.getElementById("quoteActBox");
@@ -26382,6 +26385,11 @@ function createDemoProject(){
     plannedSupplierName: item.type === "material" ? String(item.preferredSupplierName || "").trim() : "",
     qty: 1
   }));
+  /* У нового майстра каталог матеріалів порожній — додаємо 3 приклади, щоб було видно, як працюють матеріали */
+  if(!materials.length) [["Труба PPR 20", "м", 45, 30], ["Труба каналізаційна 50", "м", 85, 10], ["Кран кульовий 1/2\"", "шт", 320, 4]].forEach(([name, unit, price, qty]) => positions.push({
+    id: uid("pos"), catalogId: null, type: "material", name, fullName: name, unit, price,
+    purchasePrice: null, purchasePriceState: "estimated", plannedSupplierName: "", qty
+  }));
   const project = {
     id: uid("proj"),
     title: "Навчальний приклад",
@@ -26407,7 +26415,7 @@ function createDemoProject(){
   saveProjects();
   currentProjectId = project.id;
   render();
-  toast("Це приклад — пробуйте сміливо, потім просто видаліть його", 3200);
+  toast("Це приклад — пробуйте сміливо, потім просто видаліть його", 2600);
 }
 
 /* ==== «Як це працює» — довідка з головного екрана ==== */
