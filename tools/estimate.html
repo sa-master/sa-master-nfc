@@ -41,6 +41,16 @@
 .ok{color:#1f9d4c;font-weight:700;font-size:.88rem;margin-bottom:6px;display:none}.ok.on{display:block}
 </style>
 <script src="shared/stats.js?v=20261127" defer></script>
+<style>
+.send .sh{display:block;font-size:1.02rem;margin-bottom:8px}
+.send .btnPrimary,.send .btnSec{margin-top:8px;padding:11px 14px;font-size:1rem;line-height:1.2}
+.send .btnPrimary small,.send .btnSec small{display:block;font-weight:500;font-size:.8rem;opacity:.85;margin-top:2px}
+.send .why{margin:6px 2px 0;font-size:.88rem;color:var(--ts)}
+.send .why summary{cursor:pointer;color:var(--p);font-weight:600}
+.send .why ul{margin:6px 0 4px 18px;padding:0}
+.send .links{display:flex;justify-content:center;gap:10px;margin-top:12px}
+.send .lnk{white-space:nowrap;background:none;border:0;padding:4px 0;color:var(--p);font-weight:600;font-size:.9rem;cursor:pointer}
+</style>
 </head>
 <body>
 <div class="page">
@@ -77,18 +87,20 @@
     <div class="sum" id="sum"></div>
   </div>
 
-  <div class="g card">
+  <!-- Компактний блок «Як надіслати клієнту?»: 2 зрозумілі шляхи замість 4 великих кнопок.
+       id кнопок не змінено (btnApp, btnShare, btnPdf, btnNew) — обробники ті самі. Відкат: revert коміту. -->
+  <div class="g card send">
     <p class="ok" id="pdfOk">✓ PDF кошторису готовий</p>
-    <button type="button" class="btnPrimary" id="btnPdf" style="margin-top:0">Завантажити PDF</button>
-    <button type="button" class="btnSec" id="btnShare">Поділитися PDF</button>
-    <div class="up">
-      <b>Хочете, щоб клієнт погодив кошторис з телефону?</b>
-      <p>Надішліть посилання замість PDF. Ваш кошторис перенесеться в et.app, а клієнт отримає:</p>
+    <b class="sh">Як надіслати клієнту?</b>
+    <button type="button" class="btnPrimary" id="btnApp">🔗 Посиланням <small>клієнт погодить кошторис з телефону</small></button>
+    <details class="why"><summary>Що ще отримає клієнт за посиланням?</summary>
       <ul><li>кнопку «Погодити» без дзвінків;</li><li>Паспорт об'єкта: фото труб у стінах, акт випробувань, гарантія;</li><li>кнопку «Замовити сервіс», яка веде до вас.</li></ul>
-      <p style="margin-top:6px">Безкоштовно, вхід через Telegram або пошту.</p>
-      <button type="button" class="btnPrimary" id="btnApp">Надіслати посиланням з Паспортом</button>
-    </div>
-    <button type="button" class="btnSec" id="btnNew">Почати новий кошторис</button>
+      <p>Кошторис перенесеться в et.app. Безкоштовно, вхід через Telegram або пошту.</p>
+    </details>
+    <button type="button" class="btnSec" id="btnShare">📄 PDF-файлом <small>надіслати у Viber, Telegram або зберегти</small></button>
+    <!-- btnPdf прихована: «PDF-файлом» уже дає і надіслати, і зберегти (без меню телефона — просто завантажує) -->
+    <button type="button" id="btnPdf" hidden>Зберегти PDF</button>
+    <div class="links"><button type="button" class="lnk" id="btnNew">Почати новий кошторис</button></div>
   </div>
 
   <p class="ft">© <script>document.write(new Date().getFullYear())</script> SA-MASTER.PRO · Комплексний монтаж сантехніки</p>
