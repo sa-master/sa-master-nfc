@@ -5120,7 +5120,7 @@ body:is(.etpw-master,.etpw-pro) :is([onclick^="openSupplierRates("],[onclick^="o
 
       <div class="actionSheetRow" onclick="openPassport()">
         <div class="actionSheetIcon"><svg class="ic" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h6M9 11h6M9 15h4"/></svg></div>
-        <div class="actionSheetText">Паспорт об’єкта для клієнта</div>
+        <div class="actionSheetText">Паспорт об’єкта</div>
       </div>
 
       <div class="actionSheetRow" id="actionNewStageRow" onclick="actionNewStage()">
@@ -5353,6 +5353,7 @@ body:is(.etpw-master,.etpw-pro) :is([onclick^="openSupplierRates("],[onclick^="o
     </div>
 
     <div id="quotePrelimBox" class="qdBox hidden"></div>
+    <div id="quotePassBox" class="qdBox hidden"></div>
     <div id="quoteDiscBox" class="qdBox hidden"></div>
     <div id="quoteActBox" class="qdBox hidden"></div>
     <article class="quotePaper" id="quotePreviewDocument"></article>
@@ -12832,7 +12833,7 @@ function renderActReport(project){
   const logoSource = profile.logoData || etLogoSrc();
   const dateLabel = `Станом на: ${formatQuoteDate(new Date())}`;
   lastQuoteData = { title: quoteModeTitle(), dateLabel, companyName, companyPhone, objectName, clientName, clientPhone, objectAddress, sections: [], total: 0, received: 0, act: actClientData(project) };
-  document.querySelectorAll("#quotePreviewScreen .quoteModeSwitch, #quotePrelimBox, #quoteDiscBox, #quoteActBox").forEach(el => el.classList.add("hidden"));
+  document.querySelectorAll("#quotePreviewScreen .quoteModeSwitch, #quotePrelimBox, #quotePassBox, #quoteDiscBox, #quoteActBox").forEach(el => el.classList.add("hidden"));
   document.getElementById("quotePreviewDocument").innerHTML = `
     <div class="quoteUnifiedHead">
       <div class="quoteBrandSide"><div class="quoteCompanyBrand">
@@ -12973,6 +12974,7 @@ function renderQuotePreview(){
   renderQuoteDisc();
   renderQuoteActBox();
   renderQuotePrelimBox();
+  try{ renderQuotePassBox(); }catch(e){}
 }
 
 
@@ -13661,6 +13663,27 @@ function removeAct(){
   if(document.getElementById("quotePreviewScreen").classList.contains("open")) renderQuotePreview();
 }
 /* Перемикач «Попередній»: замість окремого пункту в меню «Надіслати» */
+/* 2026-12-21: «Додати до посилання Паспорт об’єкта» — клієнт в одному посиланні бачить кошторис і Паспорт
+   (вкладки на сторінці кошторису). Типово увімкнено; вибір запам’ятовується для об’єкта (project.passInLink). */
+function renderQuotePassBox(){
+  const box = document.getElementById("quotePassBox");
+  const project = projects.find(item => item.id === currentProjectId);
+  if(!box) return;
+  const can = project && quoteMode !== "act" && !project.passStage && cloudSession() && (typeof etCan !== "function" || etCan("passport"));
+  if(!can){ box.classList.add("hidden"); box.innerHTML = ""; return; }
+  const on = project.passInLink !== false;
+  box.classList.remove("hidden");
+  box.innerHTML = `<label class="qpRow"><span><b>Включити Паспорт об’єкта</b><small>${on ? "Клієнт в одному посиланні побачить кошторис і Паспорт: фото етапів, обладнання, акт тиску. Звідти ж зможе запросити плиточника, електрика тощо." : "Клієнт отримає лише кошторис. Паспорт можна надіслати окремо: меню об’єкта → «Паспорт об’єкта»."}</small></span>
+    <input type="checkbox" class="qpSw" ${on ? "checked" : ""} onchange="passInLinkSet(this.checked)" aria-label="Включити Паспорт об’єкта"></label>`;
+}
+function passInLinkSet(on){
+  const project = projects.find(item => item.id === currentProjectId);
+  if(!project) return;
+  project.passInLink = Boolean(on);
+  saveProjects();
+  renderQuotePassBox();
+}
+
 function renderQuotePrelimBox(){
   const box = document.getElementById("quotePrelimBox");
   const project = projects.find(item => item.id === currentProjectId);
@@ -14362,7 +14385,7 @@ async function uploadQuoteForLink(project, pdfFile, xlsxFile){
   const data = lastQuoteData || {};
   /* Паспорт об’єкта створюється сам із першим кошторисом: клієнт отримує його разом із кошторисом */
   let passportUrl;
-  try{ passportUrl = project.passStage ? undefined : ((await passEnsure(project)) || undefined); }catch(e){ passportUrl = undefined; }
+  try{ passportUrl = project.passStage || project.passInLink === false ? undefined : ((await passEnsure(project)) || undefined); }catch(e){ passportUrl = undefined; }   /* 2026-12-21: галочка «Додати до посилання Паспорт» */
   /* Фото акта для сторінки клієнта — зменшені (до 640 px): у PDF вони в повному розмірі, а опис кошторису має бути легким */
   const act = data.act ? await actShrinkForLink(data.act) : undefined;
   form.append("meta", JSON.stringify({
@@ -26634,7 +26657,7 @@ function shouldShowOnboarding(){
 try{ fillMissingProjectPurchasePrices(); }catch(e){ console.error(e); }
 /* ==== Етап 4: Паспорт об'єкта ====
    Майстер (PRO/EXPERT): «Паспорт об'єкта» в меню об'єкта → публічне постійне посилання sa-master.pro/p.html?id=…
-   (для NFC-мітки або QR). У Паспорт іде ЛИШЕ: назва/адреса, контакти майстра, перелік обладнання (назва, бренд,
+   (посилання або QR). У Паспорт іде ЛИШЕ: назва/адреса, контакти майстра, перелік обладнання (назва, бренд,
    кількість — без жодних цін), фото «До/Після», акт гідровипробувань. Сервер ще раз відкидає все зайве (pass.js).
    Суміжник: посилання-запрошення від власника відкриває et.app (#pass=<id>.<token>) → додає свій етап і фото.
    Ключі localStorage не додаються: стан Паспорта лежить у самому об'єкті (p.passport, p.passportPhotos). */
@@ -26713,7 +26736,7 @@ function passRender(){
   if(pub) passQrFill(pub.url);
 }
 
-/* ==== 2026-12-21: QR-код Паспорта (для iPhone замість NFC) ====
+/* ==== 2026-12-21: QR-код Паспорта (паперова наклейка; NFC не використовуємо) ====
    Лише загальне посилання p.html?id=… — БЕЗ &k= (ключ клієнта), тому з наклейки не видно кошторису.
    Бібліотека qrcode-generator (MIT) лежить на нашому сайті: /app/vendor/qrcode.min.js, вантажиться лише тут. */
 let passQrLib = null;
@@ -26872,14 +26895,7 @@ async function passAutoPush(id){
     if(r.ok){ p.passport.at = new Date().toISOString(); saveProjects(); }
   }catch(e){}
 }
-async function passWriteNfc(){
-  const p = passProject(); if(!p || !p.passport) return;
-  try{
-    toast("Прикладіть телефон до NFC-мітки…", 4000);
-    await new NDEFReader().write({ records:[{ recordType:"url", data:p.passport.url }] });
-    toast("Записано на мітку ✓");
-  }catch(e){ toast("Не вдалося записати: " + (e.message || "NFC недоступний")); }
-}
+/* 2026-12-21: запис на NFC-мітку прибрано — користувач не використовує NFC; лишається QR-код (див. passQrDownload) */
 
 /* --- Суміжник за запрошенням (#pass=<id>.<token>) ---
    1) Екран входу пояснює, куди запросили. 2) Після входу — одразу форма етапу (анкета нового користувача — після).
