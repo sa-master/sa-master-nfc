@@ -49,6 +49,14 @@ h1{font-size:22px;font-weight:800;line-height:1.25}
 .row2{display:flex;gap:10px}.row2 .btn{flex:1;height:50px;font-size:16px}
 .banner{background:var(--p);color:#fff;border-radius:16px;padding:14px 16px;font-size:15px;font-weight:650;display:flex;justify-content:space-between;align-items:center;gap:10px;text-decoration:none}
 .banner u{text-decoration:none;font-weight:800;white-space:nowrap}
+/* 2026-12-21: Кошторис і Паспорт об'єкта в одному посиланні — вкладки (лише коли майстер додав Паспорт) */
+.tabs{display:flex;gap:4px;background:var(--soft);border-radius:14px;padding:4px;position:sticky;top:8px;z-index:4;box-shadow:0 4px 14px rgba(10,40,80,.08)}
+.tabs button{flex:1;height:42px;border:0;border-radius:11px;background:none;color:var(--tm);font:inherit;font-size:15px;font-weight:750;cursor:pointer}
+.tabs button.on{background:var(--card);color:var(--p);box-shadow:0 1px 4px rgba(0,0,0,.08)}
+#passPane iframe{display:block;width:100%;min-height:70vh;border:0;border-radius:22px;background:var(--card)}
+#passPane .note{margin:8px 0 0}
+body.tabPass #content,body.tabPass #made{display:none!important}
+body.tabPass .dock{display:none!important}
 .okbox{background:var(--card);border-radius:16px;padding:14px 16px;text-align:center;font-size:15px;font-weight:700;color:var(--p)}
 button.btn{border:0;width:100%;font-family:inherit;cursor:pointer}
 button.btn:disabled{opacity:.6}
@@ -119,6 +127,12 @@ h1{letter-spacing:-.02em}
     <div><b id="company">SA-MASTER</b><a id="companyPhone" class="phone"></a></div>
   </div>
 
+  <div class="tabs hidden" id="tabs" role="tablist">
+    <button type="button" role="tab" id="tabQuote" class="on" aria-selected="true">Кошторис</button>
+    <button type="button" role="tab" id="tabPass" aria-selected="false">🏠 Паспорт об’єкта</button>
+  </div>
+  <div id="passPane" class="hidden"></div>
+
   <div id="loading" class="note">Завантажуємо кошторис…</div>
   <div id="error" class="err hidden"></div>
 
@@ -173,6 +187,42 @@ function money(value){
   return new Intl.NumberFormat("uk-UA", { maximumFractionDigits:0 }).format(Math.round(n)) + " ₴";
 }
 
+/* 2026-12-21: якщо майстер додав Паспорт — вкладки «Кошторис | Паспорт об’єкта» на тій самій сторінці.
+   Паспорт показуємо всередині (p.html?…&embed=1): там і фото, і обладнання, і «Запросити майстра».
+   Старі посилання без Паспорта виглядають як раніше. */
+function setupPassTabs(url){
+  const tabs = $("tabs"), pane = $("passPane");
+  let loaded = false;
+  const show = pass => {
+    document.body.classList.toggle("tabPass", pass);
+    pane.classList.toggle("hidden", !pass);
+    $("tabQuote").classList.toggle("on", !pass); $("tabQuote").setAttribute("aria-selected", String(!pass));
+    $("tabPass").classList.toggle("on", pass); $("tabPass").setAttribute("aria-selected", String(pass));
+    if(pass && !loaded){
+      loaded = true;
+      const f = document.createElement("iframe");
+      f.src = url + "&embed=1";
+      f.title = "Паспорт об’єкта";
+      f.setAttribute("allow", "web-share; clipboard-write");
+      pane.appendChild(f);
+      pane.insertAdjacentHTML("beforeend", `<div class="note"><a href="${url}" target="_blank" rel="noopener" style="color:var(--p)">Відкрити Паспорт окремо ›</a></div>`);
+    }
+    try{ sessionStorage.setItem("k_tab_" + id, pass ? "pass" : "quote"); }catch(e){}
+    window.scrollTo({ top: 0 });
+  };
+  /* висота Паспорта — щоб сторінка гортала разом, без прокрутки всередині рамки */
+  const origin = (() => { try{ return new URL(url).origin; }catch(e){ return ""; } })();
+  window.addEventListener("message", e => {
+    if(e.origin !== origin || !e.data || e.data.type !== "sa-pass-height") return;
+    const f = pane.querySelector("iframe"); if(f){ f.style.minHeight = "0"; f.style.height = Math.max(300, Math.ceil(Number(e.data.h) || 0)) + "px"; }
+  });
+  $("tabQuote").onclick = () => show(false);
+  $("tabPass").onclick = () => show(true);
+  tabs.classList.remove("hidden");
+  let saved = ""; try{ saved = sessionStorage.getItem("k_tab_" + id) || ""; }catch(e){}
+  if(saved === "pass" || /[?&]tab=pass/.test(location.search)) show(true);
+}
+
 function fail(text){
   $("loading").classList.add("hidden");
   $("error").textContent = text;
@@ -192,7 +242,7 @@ async function load(){
     }
     /* Паспорт об’єкта (et.app): лише наші адреси */
     if(typeof data.passportUrl === "string" && /^https:\/\/(sa-master\.pro|[a-z0-9-]+\.pages\.dev)\/p\.html\?id=[A-Za-z0-9]{6,20}(&k=[A-Za-z0-9_-]{6,40})?$/.test(data.passportUrl)){
-      $("passport").href = data.passportUrl; $("passport").classList.remove("hidden");
+      setupPassTabs(data.passportUrl);
     }
     $("title").textContent = data.title || "Кошторис";
     if(data.kind === "changes"){
