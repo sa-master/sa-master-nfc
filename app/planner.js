@@ -7,6 +7,7 @@
      floor:{ width, depth, showRoom,
        bg:{ w, h, scale, opacity } | null,                       підкладка-фото (саме фото — лише на телефоні: localStorage "sa_planner_bg[_<projectId>]")
        rooms:[{ id, name, points:[{x,y}] }],                       кімнати довільної форми (контур по точках); є кімнати — прямокутник не малюється
+       doors:[{ id, room, edge, off, width, flip, out }],             двері/проєм: кімната ("" — прямокутник), номер стіни, відступ від її початку, ширина, мм
        fixtures:[{ id, type, catalogKey, x, y, rotation, hW, hS }],   x,y — центр, мм; hW/hS — висота виводу води / каналізації від чистої підлоги
        pipes:[{ id, system:"cold"|"hot"|"heat_s"|"heat_r"|"sewer", diameter, catalogKey,
                 group, side, axis,                                 подвійна траса: дві паралельні лінії з однією віссю
@@ -77,7 +78,7 @@ const numIn = v => Math.round(Number(String(v).replace(",", ".").replace(/[^\d.-
 /* ---------- Стан ---------- */
 function newProject(){
   return { schema:"sa.planner", version:2, units:"mm", grid:GRID, title:"", createdAt:now(), updatedAt:now(),
-    floor:{ width:2400, depth:1800, showRoom:true, bg:null, rooms:[], fixtures:[], pipes:[] },
+    floor:{ width:2400, depth:1800, showRoom:true, bg:null, rooms:[], doors:[], fixtures:[], pipes:[] },
     walls:[newWall(1, 2400)], bom:{ brand:"universal", reserve:RESERVE } };
 }
 function newWall(n, length){ return { id:uid("w"), name:`Стіна ${n}`, length:length || 2400, height:2700, items:[] }; }
@@ -88,6 +89,7 @@ function normalize(p){
   p.floor.fixtures = (p.floor.fixtures || []).filter(f => FIX[f.type]);
   p.floor.fixtures.forEach(f => { const d = FIX[f.type]; if(f.hW === undefined) f.hW = d.hW; if(f.hS === undefined) f.hS = d.hS; });
   p.floor.rooms = (p.floor.rooms || []).filter(r => r && Array.isArray(r.points) && r.points.length >= 3).map(r => ({ id:r.id || uid("r"), name:String(r.name || "Кімната").slice(0, 40), points:r.points }));
+  p.floor.doors = (p.floor.doors || []).filter(d => d && Number.isFinite(d.edge) && d.width > 0);
   p.floor.pipes = (p.floor.pipes || []).filter(x => SYS[x.system] && Array.isArray(x.points) && x.points.length > 1);
   if(!p.walls.length) p.walls.push(newWall(1, p.floor.width));
   p.bom = Object.assign({ brand:"universal", reserve:RESERVE }, p.bom || {});
@@ -197,6 +199,73 @@ function contentBox(){
   return { x0, y0, x1, y1 };
 }
 const WALL_T = 100;   /* умовна товщина стіни на кресленні */
+/* ---------- Двері / проєми ---------- */
+const doors = () => proj.floor.doors || (proj.floor.doors = []);
+function doorPoly(d){
+  if(d.room){ const r = rooms().find(x => x.id === d.room); return r ? r.points : null; }
+  const F = proj.floor; return [{ x:0, y:0 }, { x:F.width, y:0 }, { x:F.width, y:F.depth }, { x:0, y:F.depth }];
+}
+function doorGeo(d){
+  const P = doorPoly(d); if(!P || d.edge >= P.length) return null;
+  const p = P[d.edge], q = P[(d.edge + 1) % P.length], L = Math.hypot(q.x - p.x, q.y - p.y); if(L < 50) return null;
+  const u = { x:(q.x - p.x) / L, y:(q.y - p.y) / L }, w = Math.min(d.width, L), off = Math.max(0, Math.min(L - w, d.off));
+  let n = { x:-u.y, y:u.x };
+  const m = { x:p.x + u.x * (off + w / 2), y:p.y + u.y * (off + w / 2) };
+  if(!inPoly({ x:m.x + n.x * 40, y:m.y + n.y * 40 }, P)) n = { x:-n.x, y:-n.y };   /* n — усередину кімнати */
+  const a = { x:p.x + u.x * off, y:p.y + u.y * off }, b = { x:a.x + u.x * w, y:a.y + u.y * w };
+  return { p, q, L, u, n, a, b, w, off };
+}
+function doorSvg(d, k, exp){
+  const G = doorGeo(d); if(!G) return "";
+  const s = 1 / k, T = d.room ? WALL_T / 2 + 4 : WALL_T + 4, { a, b, n, u, w } = G;
+  const sel = !exp && S.sel && S.sel.kind === "door" && S.sel.id === d.id, col = "#3A3F47";
+  const q = (P, t) => `${P.x + n.x * t},${P.y + n.y * t}`;
+  const t0 = -T, t1 = d.room ? T : 4;
+  let o = `<g data-kind="door" data-id="${d.id}">`;
+  o += `<polygon points="${q(a, t0)} ${q(b, t0)} ${q(b, t1)} ${q(a, t1)}" fill="${exp ? "#fff" : "#F7F9FC"}"/>`;
+  const H = d.flip ? b : a, E = d.flip ? a : b, dir = d.out ? -1 : 1;
+  const tip = { x:H.x + n.x * w * dir, y:H.y + n.y * w * dir };
+  const sweep = ((tip.x - H.x) * (E.y - H.y) - (tip.y - H.y) * (E.x - H.x)) > 0 ? 1 : 0;
+  if(sel) o += `<path d="M${H.x} ${H.y}L${tip.x} ${tip.y}M${a.x} ${a.y}L${b.x} ${b.y}" stroke="#0A84FF" stroke-opacity=".3" stroke-width="${14 * s}" stroke-linecap="round"/>`;
+  o += `<path d="M${H.x} ${H.y}L${tip.x} ${tip.y}" stroke="${col}" stroke-width="${(sel ? 3 : 2.2) * s}"/>`;
+  o += `<path d="M${tip.x} ${tip.y}A${w} ${w} 0 0 ${sweep} ${E.x} ${E.y}" fill="none" stroke="${col}" stroke-width="${1.1 * s}" stroke-dasharray="${5 * s} ${4 * s}"/>`;
+  o += `<path d="M${q(a, t0)}L${q(a, t1)}M${q(b, t0)}L${q(b, t1)}" stroke="${col}" stroke-width="${1.5 * s}"/>`;
+  if(!exp) o += `<polygon points="${q(a, -T)} ${q(b, -T)} ${q(b, w * dir > 0 ? w : T)} ${q(a, w * dir > 0 ? w : T)}" fill="transparent"/>`;
+  o += `</g>`;
+  /* ширина проєму — синя цифра (натиснути — ввести), і відступ від кута */
+  const lab = { x:(a.x + b.x) / 2 - n.x * (T + 18 * s), y:(a.y + b.y) / 2 - n.y * (T + 18 * s) };
+  const vert = Math.abs(u.y) > Math.abs(u.x), txt = `${Math.round(w)}`, tw = (txt.length * 7.5 + 14) * s;
+  if(sel) o += `<g data-dim="dw" transform="translate(${lab.x} ${lab.y})${vert ? " rotate(-90)" : ""}"><rect x="${-tw / 2 - 4 * s}" y="${-13 * s}" width="${tw + 8 * s}" height="${26 * s}" rx="${6 * s}" fill="#0A84FF"/><text y="${4.5 * s}" font-size="${12.5 * s}" font-weight="800" text-anchor="middle" fill="#fff">${txt}</text></g>`;
+  else if(k * w > 40) o += label(lab.x, lab.y + (vert ? 0 : 4 * s), txt, k, { size:10, color:"#3A3F47", rot:vert ? -90 : 0 });
+  if(sel && G.off * k > 40){
+    const c = { x:G.p.x - n.x * (T + 18 * s), y:G.p.y - n.y * (T + 18 * s) };
+    o += dim(c.x, c.y, c.x + u.x * G.off, c.y + u.y * G.off, `${Math.round(G.off)}`, k, { edit:"do" });
+  }
+  return o;
+}
+/* Найближча стіна (будь-якої кімнати або прямокутника) до точки */
+function nearestEdge(w){
+  const polys = hasRooms() ? rooms().map(r => [r.id, r.points]) : proj.floor.showRoom ? [["", doorPoly({ room:"" })]] : [];
+  let best = null;
+  for(const [id, P] of polys) P.forEach((p, i) => { const q = P[(i + 1) % P.length], r = distToSeg(w, p, q); if(!best || r.d < best.d) best = { room:id, edge:i, d:r.d, t:r.t, L:Math.hypot(q.x - p.x, q.y - p.y) }; });
+  return best;
+}
+function addDoor(){
+  const e = nearestEdge(S.sel && S.sel.kind === "room" ? polyLabelPt(selObj().points) : viewCenter());
+  if(!e){ toast("Спершу задайте кімнату — «Кімната» або розміри"); return; }
+  commit();
+  const width = Math.min(800, Math.max(300, e.L - 100)), d = { id:uid("d"), room:e.room, edge:e.edge, off:snap(Math.max(0, e.L * e.t - width / 2)), width, flip:false, out:false };
+  doors().push(d); S.tool = "select"; S.draft = null; S.sel = { kind:"door", id:d.id };
+  save(); ui(); toast("Двері: перетягніть уздовж стіни, синя цифра — ширина проєму");
+}
+function setDoor(k, v){
+  const d = selObj(); if(!d || S.sel.kind !== "door") return;
+  if(k === "flip" || k === "out"){ commit(); d[k] = !d[k]; save(); ui(); return; }
+  const n = numIn(v); if(!Number.isFinite(n) || n < (k === "width" ? 300 : 0) || n > 5000){ toast(k === "width" ? "Ширина проєму — від 300 мм" : "Вкажіть мм"); ctx(); return; }
+  commit(); d[k] = n;
+  const G = doorGeo(d); if(G){ d.width = Math.min(d.width, Math.round(G.L)); d.off = Math.max(0, Math.min(Math.round(G.L - d.width), d.off)); }
+  save(); ui();
+}
 /* Гільзи: де траса перетинає стіну кімнати (обидві грані однієї стіни між кімнатами — одна гільза) */
 function segX(a, b, c, d){
   const r = { x:b.x - a.x, y:b.y - a.y }, q = { x:d.x - c.x, y:d.y - c.y }, den = r.x * q.y - r.y * q.x;
@@ -218,7 +287,8 @@ function sleeves(){
     }
     hits.sort((u, v) => u.at - v.at);
     let last = -1e9;
-    for(const h of hits){ if(h.at - last > WALL_T * 2.5){ out.push({ ...h, d:p.diameter, system:p.system, n:1 }); last = h.at; } else { const o = out[out.length - 1]; o.x = (o.x + h.x) / 2; o.y = (o.y + h.y) / 2; } }
+    const gaps = doors().map(doorGeo).filter(Boolean);
+    for(const h of hits){ if(gaps.some(G => distToSeg(h, G.a, G.b).d < 5)) continue; if(h.at - last > WALL_T * 2.5){ out.push({ ...h, d:p.diameter, system:p.system, n:1 }); last = h.at; } else { const o = out[out.length - 1]; o.x = (o.x + h.x) / 2; o.y = (o.y + h.y) / 2; } }
   }
   return out;
 }
@@ -404,9 +474,99 @@ function selObj(){
   if(S.sel.kind === "pipe") return proj.floor.pipes.find(x => x.id === S.sel.id);
   if(S.sel.kind === "wi") return curWall().items.find(x => x.id === S.sel.id);
   if(S.sel.kind === "room") return rooms().find(x => x.id === S.sel.id);
+  if(S.sel.kind === "door") return doors().find(x => x.id === S.sel.id);
   return null;
 }
 const groupOf = p => (p.group ? proj.floor.pipes.filter(x => x.group === p.group) : [p]);
+
+/* ---------- Редагування: зсув відрізка траси, стіни кімнати ---------- */
+function cleanPts(pts){
+  const o = [];
+  for(const q of pts){ const l = o[o.length - 1]; if(l && Math.abs(l.x - q.x) < 1 && Math.abs(l.y - q.y) < 1) continue; o.push({ x:Math.round(q.x), y:Math.round(q.y) }); }
+  for(let i = o.length - 2; i >= 1; i--){
+    const a = o[i - 1], b = o[i], c = o[i + 1];
+    const cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x), dot = (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y);
+    if(Math.abs(cross) < 1 && dot > 0) o.splice(i, 1);
+  }
+  return o;
+}
+const pipeBase = p => (p.group && p.axis ? p.axis : p.points);
+function nearestSeg(pts, w){
+  let bi = 1, bd = Infinity;
+  for(let i = 1; i < pts.length; i++){ const d = distToSeg(w, pts[i - 1], pts[i]).d; if(d < bd){ bd = d; bi = i; } }
+  return { i:bi, d:bd };
+}
+/* Зсунути відрізок i траси (разом із парною лінією) паралельно на dist мм */
+function shiftSeg(pid, i, dist){
+  const p0 = proj.floor.pipes.find(x => x.id === pid); if(!p0) return;
+  const grp = groupOf(p0), pts = pipeBase(p0).map(q => ({ ...q }));
+  const A = pts[i - 1], B = pts[i], L = Math.hypot(B.x - A.x, B.y - A.y); if(!L || !dist) return;
+  const d = { x:Math.round(-(B.y - A.y) / L * dist), y:Math.round((B.x - A.x) / L * dist) };
+  const oldSegs = grp.map(p => [{ ...p.points[i - 1] }, { ...p.points[i] }]);
+  const last = pts.length - 1;
+  const anchorS = i - 1 === 0 && grp.some(p => fixtureAt(p.points[0]));
+  const anchorE = i === last && grp.some(p => fixtureAt(p.points[p.points.length - 1]));
+  pts[i - 1] = { x:A.x + d.x, y:A.y + d.y }; pts[i] = { x:B.x + d.x, y:B.y + d.y };
+  if(anchorS) pts.unshift({ ...A });
+  if(anchorE) pts.push({ ...B });
+  const np = cleanPts(pts);
+  if(np.length < 2) return;
+  /* відгалуження, що впиралися в цей відрізок, їдуть разом із ним */
+  for(const o of proj.floor.pipes){
+    if(grp.includes(o)) continue;
+    let moved = false;
+    [0, o.points.length - 1].forEach(e => {
+      grp.forEach((p, gi) => {
+        if(moved && e === 0) return;
+        if(p.system !== o.system || distToSeg(o.points[e], oldSegs[gi][0], oldSegs[gi][1]).d > 3) return;
+        o.points[e] = { x:o.points[e].x + d.x, y:o.points[e].y + d.y };
+        if(o.axis && o.axis[e]) o.axis[e] = { x:o.axis[e].x + d.x, y:o.axis[e].y + d.y };
+        moved = true;
+      });
+    });
+    if(moved) Object.assign(o, pipeGeometry(o));
+  }
+  for(const p of grp){
+    if(p.group){ p.axis = np; p.points = offsetLine(np, p.side * PAIR / 2); joinEnds(p); }
+    else p.points = np.map(q => ({ ...q }));
+    Object.assign(p, pipeGeometry(p));
+  }
+}
+/* Відстань від відрізка до найближчої паралельної стіни — підказка під час зсуву */
+function wallGap(A, B){
+  const L = Math.hypot(B.x - A.x, B.y - A.y); if(!L) return null;
+  const ux = (B.x - A.x) / L, uy = (B.y - A.y) / L, nx = -uy, ny = ux;
+  const edges = [];
+  if(hasRooms()) rooms().forEach(r => r.points.forEach((p, i) => edges.push([p, r.points[(i + 1) % r.points.length]])));
+  else { const F = proj.floor, c = [{ x:0, y:0 }, { x:F.width, y:0 }, { x:F.width, y:F.depth }, { x:0, y:F.depth }]; c.forEach((p, i) => edges.push([p, c[(i + 1) % 4]])); }
+  let best = null;
+  for(const [p, q] of edges){
+    const l = Math.hypot(q.x - p.x, q.y - p.y); if(!l) continue;
+    if(Math.abs(((q.x - p.x) * uy - (q.y - p.y) * ux) / l) > 0.01) continue;
+    const t1 = (p.x - A.x) * ux + (p.y - A.y) * uy, t2 = (q.x - A.x) * ux + (q.y - A.y) * uy;
+    if(Math.max(t1, t2) < 0 || Math.min(t1, t2) > L) continue;
+    const gap = Math.abs((p.x - A.x) * nx + (p.y - A.y) * ny);
+    if(best == null || gap < best) best = gap;
+  }
+  return best == null ? null : Math.max(0, Math.round(best - WALL_T / 2 * 0));
+}
+/* Стіни кімнати: зсув стіни i паралельно та точна довжина */
+function shiftRoomWall(r, i, dist){
+  const n = r.points.length, p = r.points[i], q = r.points[(i + 1) % n], L = Math.hypot(q.x - p.x, q.y - p.y); if(!L) return;
+  const d = { x:Math.round(-(q.y - p.y) / L * dist), y:Math.round((q.x - p.x) / L * dist) };
+  [i, (i + 1) % n].forEach(j => { r.points[j] = { x:r.points[j].x + d.x, y:r.points[j].y + d.y }; });
+}
+function setRoomWall(i, val){
+  const r = selObj(); if(!r || S.sel.kind !== "room") return;
+  const v = numIn(val); if(!Number.isFinite(v) || v < 100){ toast("Вкажіть довжину в мм"); return; }
+  const n = r.points.length, p = r.points[i], q = r.points[(i + 1) % n], L = Math.hypot(q.x - p.x, q.y - p.y); if(!L) return;
+  const ux = (q.x - p.x) / L, uy = (q.y - p.y) / L, dd = v - L;
+  const test = r.points.map(x => ({ ...x }));
+  (n > 3 ? [(i + 1) % n, (i + 2) % n] : [(i + 1) % n]).forEach(j => { test[j] = { x:Math.round(test[j].x + ux * dd), y:Math.round(test[j].y + uy * dd) }; });
+  if(Math.abs(polyArea(test)) < 0.1e6){ toast("Так кімната зникне — перевірте розмір"); return; }
+  commit(); r.points = test; save(); ui();
+  toast(`Стіна: ${Math.round(v)} мм`);
+}
 
 /* ---------- Малювання: спільне ---------- */
 function grid(x0, y0, w, h, k){
@@ -474,7 +634,16 @@ function pipeSvg(p, k, exp){
   let o = `<g data-kind="pipe" data-id="${p.id}">`;
   if(!exp) o += `<polyline points="${pts}" fill="none" stroke="transparent" stroke-width="${26 * s}" stroke-linecap="round" stroke-linejoin="round"/>`;
   if(sel) o += `<polyline points="${pts}" fill="none" stroke="#0A84FF" stroke-opacity=".3" stroke-width="${pipeW(p.diameter) + 12 * s}" stroke-linecap="round" stroke-linejoin="round"/>`;
-  o += `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="${pipeW(p.diameter)}" stroke-linecap="round" stroke-linejoin="round"${p.system === "sewer" ? ` stroke-opacity=".85"` : ""}/></g>`;
+  o += `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="${pipeW(p.diameter)}" stroke-linecap="round" stroke-linejoin="round"${p.system === "sewer" ? ` stroke-opacity=".85"` : ""}/>`;
+  if(sel && groupOf(p)[0] === p && S.tab === "plan"){
+    const B = pipeBase(p);
+    for(let i = 1; i < B.length; i++){
+      const a = B[i - 1], b = B[i], l = Math.hypot(b.x - a.x, b.y - a.y); if(l * k < 34) continue;
+      const vert = Math.abs(b.y - a.y) > Math.abs(b.x - a.x);
+      o += `<g transform="translate(${(a.x + b.x) / 2} ${(a.y + b.y) / 2})"><rect x="${-11 * s}" y="${-11 * s}" width="${22 * s}" height="${22 * s}" rx="${11 * s}" fill="#fff" stroke="#0A84FF" stroke-width="${2 * s}"/><path d="${vert ? `M${-5 * s} 0H${5 * s}M${-5 * s} ${-3 * s}L${-7 * s} 0L${-5 * s} ${3 * s}M${5 * s} ${-3 * s}L${7 * s} 0L${5 * s} ${3 * s}` : `M0 ${-5 * s}V${5 * s}M${-3 * s} ${-5 * s}L0 ${-7 * s}L${3 * s} ${-5 * s}M${-3 * s} ${5 * s}L0 ${7 * s}L${3 * s} ${5 * s}`}" stroke="#0A84FF" stroke-width="${1.6 * s}" fill="none"/></g>`;
+    }
+  }
+  o += `</g>`;
   /* Виноска діаметра на найдовшому відрізку — з боку цієї лінії */
   let best = 0, bi = -1;
   for(let i = 1; i < p.points.length; i++){ const l = Math.hypot(p.points[i].x - p.points[i - 1].x, p.points[i].y - p.points[i - 1].y); if(l > best){ best = l; bi = i; } }
@@ -505,11 +674,12 @@ function heightCallouts(k){
   return o;
 }
 /* Підпис довжини стіни — зовні контуру */
-function wallLen(p, q, L, k, poly){
+function wallLen(p, q, L, k, poly, edit){
   const s = 1 / k, mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2, len = Math.hypot(q.x - p.x, q.y - p.y) || 1;
   let nx = -(q.y - p.y) / len, ny = (q.x - p.x) / len;
   if(poly && inPoly({ x:mx + nx * 30, y:my + ny * 30 }, poly)){ nx = -nx; ny = -ny; }
   const o = (poly ? WALL_T / 2 : 0) + 16 * s, x = mx + nx * o, y = my + ny * o, tw = (String(L).length * 7 + 12) * s;
+  if(edit != null){ const w2 = tw + 10 * s; return `<g data-dim="rw${edit}" transform="translate(${x} ${y})"><rect x="${-w2 / 2}" y="${-13 * s}" width="${w2}" height="${26 * s}" rx="${6 * s}" fill="#0A84FF"/><text y="${4.5 * s}" font-size="${12.5 * s}" font-weight="800" text-anchor="middle" fill="#fff">${L}</text></g>`; }
   return `<g transform="translate(${x} ${y})"><rect x="${-tw / 2}" y="${-10 * s}" width="${tw}" height="${20 * s}" rx="${5 * s}" fill="#fff" stroke="#0A84FF" stroke-width="${s}"/><text y="${4 * s}" font-size="${11 * s}" font-weight="800" text-anchor="middle" fill="#0A84FF">${L}</text></g>`;
 }
 function drawPlan(k, exp){
@@ -531,13 +701,14 @@ function drawPlan(k, exp){
     }
     /* довжини стін вибраної кімнати */
     const sr = !exp && S.sel && S.sel.kind === "room" && rooms().find(r => r.id === S.sel.id);
-    if(sr) sr.points.forEach((p, i) => { const q = sr.points[(i + 1) % sr.points.length], L = Math.round(Math.hypot(q.x - p.x, q.y - p.y)); if(L * k > 30) out += wallLen(p, q, L, k, sr.points); });
+    if(sr) sr.points.forEach((p, i) => { const q = sr.points[(i + 1) % sr.points.length], L = Math.round(Math.hypot(q.x - p.x, q.y - p.y)); if(L * k > 30) out += wallLen(p, q, L, k, sr.points, i); });
   }else if(F.showRoom){
     out += `<path d="M${-t} ${-t}H${F.width + t}V${F.depth + t}H${-t}Z M0 0V${F.depth}H${F.width}V0Z" fill="#9AA3AE" fill-rule="evenodd" opacity=".55"/>`;
     out += `<rect x="0" y="0" width="${F.width}" height="${F.depth}" fill="${exp ? "#fff" : "rgba(255,255,255,.25)"}" stroke="#3A3F47" stroke-width="${1.5 * s}"/>`;
     out += dim(0, -t - 90, F.width, -t - 90, `${F.width}`, k, { color:"#3A3F47" });
     out += dim(-t - 90, 0, -t - 90, F.depth, `${F.depth}`, k, { color:"#3A3F47" });
   }
+  for(const d of doors()) out += doorSvg(d, k, exp);
   for(const f of F.fixtures){
     const sel = !exp && S.sel && S.sel.kind === "fix" && S.sel.id === f.id;
     out += `<g data-kind="fix" data-id="${f.id}" transform="translate(${f.x} ${f.y}) rotate(${f.rotation})">${fixShape(f, k, sel)}</g>`;
@@ -779,6 +950,7 @@ const ICON = {
   sew50:'<circle cx="12" cy="12" r="5" fill="#7A828C" stroke="none"/><circle cx="12" cy="12" r="2.4" fill="#fff" stroke="none"/>',
   sew110:'<circle cx="12" cy="12" r="8" fill="#7A828C" stroke="none"/><circle cx="12" cy="12" r="4" fill="#fff" stroke="none"/>',
   rot:'<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/>',
+  door:'<path d="M3 20h3M18 20h3M6 20V5"/><path d="M6 5a15 15 0 0 1 12 15" stroke-dasharray="2 2.4"/>',
   room:'<path d="M3 3h12v5h6v13H3z"/><circle cx="3" cy="3" r="1.6"/><circle cx="15" cy="8" r="1.6"/>'
 };
 const ic = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[n] || ""}</svg>`;
@@ -796,6 +968,7 @@ function ui(){
   if(S.tab === "plan"){
     pal += `<button type="button" class="${S.tool === "select" ? "on" : ""}" onclick="P.setTool('select')">${ic("select")}Вибір</button>`;
     pal += `<button type="button" class="${S.tool === "room" ? "on" : ""}" onclick="P.setTool('room')">${ic("room")}Кімната</button>`;
+    pal += `<button type="button" onclick="P.addDoor()">${ic("door")}Двері</button>`;
     pal += `<button type="button" class="${S.tool === "pipe" ? "on" : ""}" onclick="P.setTool('pipe')">${ic("pipe")}Траса</button><span class="sep"></span>`;
     pal += Object.entries(FIX).map(([t, d]) => `<button type="button" onclick="P.addFix('${t}')">${ic(t)}${esc(d.short)}</button>`).join("");
   }else if(S.tab === "iso"){
@@ -824,6 +997,12 @@ function ctx(){
   }else if(o && S.sel.kind === "room"){
     const a = Math.abs(polyArea(o.points)) / 1e6;
     h += `<button type="button" class="chip on" onclick="P.renameRoom()">✎ ${esc(o.name)}</button><span class="lbl">${a.toFixed(1).replace(".", ",")} м² · стін: ${o.points.length}</span><button type="button" class="chip danger" onclick="P.del()">Видалити кімнату</button>`;
+  }else if(o && S.sel.kind === "door"){
+    const G = doorGeo(o);
+    h += `<span class="lbl">Двері</span><span class="num">Проєм <input inputmode="numeric" pattern="[0-9]*" value="${Math.round(o.width)}" onchange="P.setDoor('width',this.value)" onfocus="this.select()"></span>`;
+    h += [600, 700, 800, 900].map(w => `<button type="button" class="chip ${o.width === w ? "on" : ""}" onclick="P.setDoor('width',${w})">${w}</button>`).join("");
+    h += `<span class="num">Від кута <input inputmode="numeric" pattern="[0-9]*" value="${Math.round(G ? G.off : o.off)}" onchange="P.setDoor('off',this.value)" onfocus="this.select()"></span>`;
+    h += `<button type="button" class="chip" onclick="P.setDoor('flip')">⇄ Петлі</button><button type="button" class="chip" onclick="P.setDoor('out')">${o.out ? "Відчин. назовні" : "Відчин. всередину"}</button><button type="button" class="chip danger" onclick="P.del()">Видалити</button>`;
   }else if(S.tab === "plan" && S.tool === "pipe"){
     h += Object.entries(MODES).map(([m, d]) => `<button type="button" class="chip ${S.mode === m ? "on" : ""}" onclick="P.setMode('${m}')">${d.sys.map(x => `<span class="dot" style="background:${SYS[x].color}"></span>`).join("")}${d.label}</button>`).join("");
     h += `<span class="vsep"></span>` + diamsFor(S.mode).map(d => `<button type="button" class="chip ${S.diam === d ? "on" : ""}" onclick="P.setDiam(${d})">Ø${d}</button>`).join("");
@@ -859,6 +1038,9 @@ function hint(){
   else if(S.tab === "plan" && !proj.floor.fixtures.length && !proj.floor.pipes.length) t = hasRooms() ? "Додайте прилади з панелі внизу й перетягніть. Потім — «Траса»" : "Складна кімната чи кілька кімнат — «Кімната» внизу. Або додайте прилади й «Трасу»";
   else if(S.tab === "wall" && !curWall().items.length) t = "Додайте водорозетку, змішувач чи вивід — і натисніть на нього, щоб побачити висоти";
   else if(S.sel && S.sel.kind === "wi") t = "Натисніть синю цифру H або X, щоб ввести точне значення";
+  else if(S.tab === "plan" && S.sel && S.sel.kind === "pipe") t = "Потягніть відрізок траси (за кружечок або саму лінію) — він зсунеться паралельно, разом із парною трубою";
+  else if(S.tab === "plan" && S.sel && S.sel.kind === "door") t = "Тягніть двері вздовж стіни. Синя цифра — ширина проєму, стрілка — відстань від кута";
+  else if(S.tab === "plan" && S.sel && S.sel.kind === "room") t = "Натисніть синю цифру — точна довжина стіни. Або потягніть стіну пальцем";
   $("hint").innerHTML = t ? `<span>${esc(t)}</span>` : "";
 }
 function count(){
@@ -909,7 +1091,8 @@ function del(){
   if(S.sel.kind === "fix") proj.floor.fixtures = proj.floor.fixtures.filter(x => x !== o);
   if(S.sel.kind === "pipe"){ const g = groupOf(o); proj.floor.pipes = proj.floor.pipes.filter(x => !g.includes(x)); }
   if(S.sel.kind === "wi") curWall().items = curWall().items.filter(x => x !== o);
-  if(S.sel.kind === "room") proj.floor.rooms = rooms().filter(x => x !== o);
+  if(S.sel.kind === "room"){ proj.floor.rooms = rooms().filter(x => x !== o); proj.floor.doors = doors().filter(d => d.room !== o.id); }
+  if(S.sel.kind === "door") proj.floor.doors = doors().filter(x => x !== o);
   S.sel = null; S.view = {}; save(); ui();
 }
 function pipeDiam(d){ const p = selObj(); if(!p) return; commit(); groupOf(p).forEach(x => { x.diameter = d; }); save(); ui(); }
@@ -1179,6 +1362,27 @@ svg.addEventListener("pointerdown", e => {
   if(S.tab === "plan" && S.calib){ g.mode = "calib"; return; }
   if(S.tab === "plan" && (S.tool === "pipe" || S.tool === "room")){ g.mode = "pipe"; if(S.draft){ S.draft.cursor = constrain(g.w0); draw(); } return; }
   if(S.tab === "iso" || (hit && hit.dim)) return;
+  if(S.tab === "plan" && hit && hit.kind === "pipe" && S.sel && S.sel.kind === "pipe"){
+    const so = selObj(), p = proj.floor.pipes.find(x => x.id === hit.id);
+    if(so && p && groupOf(so).includes(p)){
+      const lead = groupOf(p)[0], B = pipeBase(lead), sg = nearestSeg(B, g.w0);
+      const a = B[sg.i - 1], b = B[sg.i], l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      g.mode = "seg"; g.pid = lead.id; g.seg = sg.i; g.n = { x:-(b.y - a.y) / l, y:(b.x - a.x) / l }; g.snap = JSON.stringify(proj.floor.pipes); g.last = 0;
+      return;
+    }
+  }
+  if(S.tab === "plan" && hit && hit.kind === "room" && S.sel && S.sel.kind === "room" && S.sel.id === hit.id){
+    const r = selObj(), sg = nearestSeg([...r.points, r.points[0]], g.w0);
+    if(sg.d * getView().k < 34){
+      const i = sg.i - 1, p = r.points[i], q = r.points[(i + 1) % r.points.length], l = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+      g.mode = "wall"; g.room = r.id; g.wi = i; g.n = { x:-(q.y - p.y) / l, y:(q.x - p.x) / l }; g.snapPts = JSON.stringify(r.points); g.last = 0;
+      return;
+    }
+  }
+  if(S.tab === "plan" && hit && hit.kind === "door"){
+    const d = doors().find(x => x.id === hit.id);
+    if(d){ g.mode = "door"; g.obj = d; if(!S.sel || S.sel.id !== d.id){ S.sel = { kind:"door", id:d.id }; ctx(); hint(); draw(); } return; }
+  }
   if(hit && (hit.kind === "fix" || hit.kind === "wi")){
     const o = hit.kind === "fix" ? proj.floor.fixtures.find(x => x.id === hit.id) : curWall().items.find(x => x.id === hit.id);
     if(o){
@@ -1202,6 +1406,27 @@ svg.addEventListener("pointermove", e => {
   if(!g.moved && Math.hypot(dx, dy) > 7) g.moved = true;
   if(g.mode === "pipe"){ if(S.draft){ S.draft.cursor = constrain(toWorld(e.clientX, e.clientY)); draw(); } return; }
   if(!g.moved || g.mode === "calib") return;
+  if(g.mode === "door"){
+    if(!g.committed){ commit(); g.committed = true; }
+    const w = toWorld(e.clientX, e.clientY), en = nearestEdge(w), d = g.obj;
+    if(en){ d.room = en.room; d.edge = en.edge; d.width = Math.min(d.width, Math.round(en.L)); d.off = Math.max(0, Math.min(Math.round(en.L - d.width), snap(en.t * en.L - d.width / 2))); toast(`Від кута ${d.off} мм`, 1200); }
+    draw(); return;
+  }
+  if(g.mode === "seg" || g.mode === "wall"){
+    const w = toWorld(e.clientX, e.clientY), dist = snap((w.x - g.w0.x) * g.n.x + (w.y - g.w0.y) * g.n.y);
+    if(dist === g.last) return;
+    if(!g.committed){ commit(); g.committed = true; }
+    g.last = dist;
+    if(g.mode === "seg"){
+      proj.floor.pipes = JSON.parse(g.snap); shiftSeg(g.pid, g.seg, dist);
+      const lead = proj.floor.pipes.find(x => x.id === g.pid);
+      if(lead){ const B = pipeBase(lead), sg = nearestSeg(B, { x:g.w0.x + g.n.x * dist, y:g.w0.y + g.n.y * dist }), gap = wallGap(B[sg.i - 1], B[sg.i]); toast(`Зсув ${dist > 0 ? "+" : ""}${dist} мм${gap != null ? ` · до стіни ${gap} мм` : ""}`, 1500); }
+    }else{
+      const r = rooms().find(x => x.id === g.room);
+      if(r){ r.points = JSON.parse(g.snapPts); shiftRoomWall(r, g.wi, dist); const p = r.points[g.wi], q = r.points[(g.wi + 1) % r.points.length]; toast(`Стіна ${dist > 0 ? "+" : ""}${dist} мм`, 1500); }
+    }
+    draw(); return;
+  }
   if(g.mode === "drag"){
     if(!g.committed){ commit(); g.committed = true; }
     const w = toWorld(e.clientX, e.clientY), ddx = w.x - g.w0.x, ddy = w.y - g.w0.y;
@@ -1221,9 +1446,27 @@ function endPtr(e){
   if(e.type === "pointercancel"){ if(S.draft) S.draft.cursor = null; draw(); return; }
   if(gg.mode === "pipe"){ pipeTap(toWorld(e.clientX, e.clientY)); return; }
   if(gg.mode === "calib"){ if(!gg.moved) calibTap(toWorld(e.clientX, e.clientY)); return; }
-  if(gg.mode === "drag"){ if(gg.committed) save(); ui(); return; }
+  if(gg.mode === "drag" || gg.mode === "door"){ if(gg.committed) save(); ui(); return; }
+  if(gg.mode === "seg" || gg.mode === "wall"){
+    if(gg.committed){ if(gg.mode === "wall"){ const r = rooms().find(x => x.id === gg.room); if(r) r.points = cleanPts(r.points).length >= 3 ? r.points : JSON.parse(gg.snapPts); } save(); ui(); return; }
+    if(!gg.moved){ S.sel = gg.hit && gg.hit.kind ? { kind:gg.hit.kind, id:gg.hit.id } : null; ui(); }
+    return;
+  }
   if(gg.mode === "tap" && !gg.moved && S.tab !== "iso"){
     const h = gg.hit;
+    if(h && (h.dim === "dw" || h.dim === "do")){
+      const d = selObj(); if(!d || S.sel.kind !== "door") return;
+      const G = doorGeo(d);
+      if(h.dim === "dw") askNumber("Ширина проєму", Math.round(d.width), v => setDoor("width", v));
+      else askNumber("Від кута до проєму", Math.round(G ? G.off : d.off), v => setDoor("off", v));
+      return;
+    }
+    if(h && h.dim && h.dim.startsWith("rw")){
+      const r = selObj(); if(!r || S.sel.kind !== "room") return;
+      const i = +h.dim.slice(2), p = r.points[i], q = r.points[(i + 1) % r.points.length];
+      askNumber("Довжина стіни", Math.round(Math.hypot(q.x - p.x, q.y - p.y)), v => setRoomWall(i, v));
+      return;
+    }
     if(h && h.dim){
       const it = selObj(); if(!it) return;
       askNumber(h.dim === "h" ? "Висота від чистової підлоги (H)" : "Відстань від лівого кута стіни (X)", Math.round(h.dim === "h" ? it.h : it.x), v => setXY(h.dim, v));
@@ -1443,7 +1686,7 @@ function close(){ clearTimeout(saveT); computeAll(); post({ type:"planner:save",
 /* ---------- Старт ---------- */
 window.P = { setTab, setTool, setMode, setDiam, toggle45, isoRotate, addFix, rotate, setFixH, del, pipeDiam, setWall, addWall, addWi, setXY,
   openSize, applySize, pickBg, calibStart, calibCancel, bgOpacity, bgRemove, delWall, clearTab, closeModal, finish, cancelDraft,
-  openSpec, setBrand, renameRoom:() => renameRoom(false), selRoom, isoRoom:isoRoomSet, exportSheet, pickLib, toEstimate, toPassport, close,
+  openSpec, setBrand, renameRoom:() => renameRoom(false), selRoom, addDoor, setDoor, isoRoom:isoRoomSet, exportSheet, pickLib, toEstimate, toPassport, close,
   undo:() => { undo(); ui(); }, redo:() => { redo(); ui(); },
   zoomBy:f => { const r = svg.getBoundingClientRect(); zoomAt(f, r.left + r.width / 2, r.top + r.height / 2); },
   fit:() => { fitView(); draw(); },
