@@ -682,8 +682,10 @@ function shiftSeg(pid, i, dist){
   const d = { x:Math.round(-(B.y - A.y) / L * dist), y:Math.round((B.x - A.x) / L * dist) };
   const oldSegs = grp.map(p => [{ ...p.points[i - 1] }, { ...p.points[i] }]);
   const last = pts.length - 1;
-  const anchorS = i - 1 === 0 && grp.some(p => fixtureAt(p.points[0]));
-  const anchorE = i === last && grp.some(p => fixtureAt(p.points[p.points.length - 1]));
+  /* кінець біля приладу або на іншій трасі (трійник) лишається на місці — додаємо злам */
+  const onOther = (p, pt) => proj.floor.pipes.some(o => !grp.includes(o) && o.system === p.system && o.points.some((q, j) => j > 0 && distToSeg(pt, o.points[j - 1], q).d < PAIR));
+  const anchorS = i - 1 === 0 && grp.some(p => fixtureAt(p.points[0]) || onOther(p, p.points[0]));
+  const anchorE = i === last && grp.some(p => fixtureAt(p.points[p.points.length - 1]) || onOther(p, p.points[p.points.length - 1]));
   pts[i - 1] = { x:A.x + d.x, y:A.y + d.y }; pts[i] = { x:B.x + d.x, y:B.y + d.y };
   if(anchorS) pts.unshift({ ...A });
   if(anchorE) pts.push({ ...B });
@@ -711,6 +713,50 @@ function shiftSeg(pid, i, dist){
   }
 }
 /* Відстань від відрізка до найближчої паралельної стіни — підказка під час зсуву */
+/* Найближча паралельна стіна до відрізка A–B: зазор, точка на трубі й на стіні (по середині перекриття) */
+function wallFoot(A, B){
+  const L = Math.hypot(B.x - A.x, B.y - A.y); if(!L) return null;
+  const ux = (B.x - A.x) / L, uy = (B.y - A.y) / L, nx = -uy, ny = ux;
+  const edges = [];
+  if(hasRooms()) rooms().forEach(r => r.points.forEach((p, i) => edges.push([p, r.points[(i + 1) % r.points.length]])));
+  else if(proj.floor.showRoom){ const F = proj.floor, c = [{ x:0, y:0 }, { x:F.width, y:0 }, { x:F.width, y:F.depth }, { x:0, y:F.depth }]; c.forEach((p, i) => edges.push([p, c[(i + 1) % 4]])); }
+  let best = null;
+  for(const [p, q] of edges){
+    const l = Math.hypot(q.x - p.x, q.y - p.y); if(!l) continue;
+    if(Math.abs(((q.x - p.x) * uy - (q.y - p.y) * ux) / l) > 0.01) continue;
+    const t1 = (p.x - A.x) * ux + (p.y - A.y) * uy, t2 = (q.x - A.x) * ux + (q.y - A.y) * uy;
+    const lo = Math.max(0, Math.min(t1, t2)), hi = Math.min(L, Math.max(t1, t2)); if(hi - lo < 50) continue;
+    const sd = (p.x - A.x) * nx + (p.y - A.y) * ny, gap = Math.abs(sd); if(gap > 2500) continue;
+    if(!best || gap < best.gap){ const tm = (lo + hi) / 2, a = { x:A.x + ux * tm, y:A.y + uy * tm }; best = { gap:Math.round(gap), a, b:{ x:a.x + nx * sd, y:a.y + ny * sd }, away:{ x:-nx * Math.sign(sd), y:-ny * Math.sign(sd) } }; }
+  }
+  return best;
+}
+/* Розміри «стіна → труба» для кожного прямого відрізка траси */
+function pipeWallDims(k, exp){
+  const s = 1 / k; let o = "";
+  for(const p of proj.floor.pipes){
+    const grp = groupOf(p); if(grp[0] !== p) continue;
+    const selP = !exp && S.sel && S.sel.kind === "pipe" && selObj() && groupOf(selObj()).includes(p);
+    for(let i = 1; i < p.points.length; i++){
+      let best = null;
+      for(const q of grp){ const A = q.points[i - 1], B = q.points[i]; if(!A || !B) continue; if(Math.hypot(B.x - A.x, B.y - A.y) * k < 40) continue; const w = wallFoot(A, B); if(w && (!best || w.gap < best.gap)) best = w; }
+      if(!best || best.gap < 20 || best.gap * k < 14) continue;
+      const col = selP ? "#0A84FF" : "#5A616B";
+      o += dim(best.b.x, best.b.y, best.a.x, best.a.y, `${best.gap}`, k, { color:col, edit:selP ? `pg:${p.id}:${i}` : "" });
+    }
+  }
+  return o;
+}
+function setPipeGap(pid, i, v){
+  const p = proj.floor.pipes.find(x => x.id === pid); if(!p) return;
+  const grp = groupOf(p); let best = null;
+  for(const q of grp){ const w = wallFoot(q.points[i - 1], q.points[i]); if(w && (!best || w.gap < best.gap)) best = w; }
+  const n = numIn(v); if(!best || !Number.isFinite(n) || n < 0 || n > 5000){ toast("Вкажіть мм"); return; }
+  const B = pipeBase(p), a = B[i - 1], b = B[i], l = Math.hypot(b.x - a.x, b.y - a.y) || 1, ns = { x:-(b.y - a.y) / l, y:(b.x - a.x) / l };
+  const dist = (n - best.gap) * (ns.x * best.away.x + ns.y * best.away.y);
+  if(!Math.round(dist)) return;
+  commit(); shiftSeg(p.id, i, Math.round(dist)); save(); ui();
+}
 function wallGap(A, B){
   const L = Math.hypot(B.x - A.x, B.y - A.y); if(!L) return null;
   const ux = (B.x - A.x) / L, uy = (B.y - A.y) / L, nx = -uy, ny = ux;
@@ -903,6 +949,7 @@ function drawPlan(k, exp){
   }
   const order = ["sewer", "heat_r", "heat_s", "cold", "hot"];
   F.pipes.slice().sort((a, c) => order.indexOf(a.system) - order.indexOf(c.system)).forEach(p => { out += pipeSvg(p, k, exp); });
+  out += pipeWallDims(k, exp);
   for(const sl of sleeves()){
     const w = pipeW(sl.d) + 36, L = WALL_T * 2.2;
     out += `<rect x="${-L / 2}" y="${-w / 2}" width="${L}" height="${w}" rx="${w / 2}" fill="none" stroke="#FF9500" stroke-width="${Math.max(2 * s, 8)}" transform="translate(${sl.x} ${sl.y}) rotate(${sl.ang * 180 / Math.PI})"/>`;
@@ -1755,6 +1802,12 @@ function endPtr(e){
   }
   if(gg.mode === "tap" && !gg.moved && S.tab !== "iso"){
     const h = gg.hit;
+    if(h && h.dim && h.dim.startsWith("pg:")){
+      const [, pid, i] = h.dim.split(":"), p = proj.floor.pipes.find(x => x.id === pid); if(!p) return;
+      let best = null; for(const q of groupOf(p)){ const w = wallFoot(q.points[+i - 1], q.points[+i]); if(w && (!best || w.gap < best.gap)) best = w; }
+      askNumber("Відстань від стіни до труби (до осі ближчої труби)", best ? best.gap : 0, v => setPipeGap(pid, +i, v));
+      return;
+    }
     if(h && h.dim && (h.dim.startsWith("fh:") || h.dim.startsWith("fx:"))){
       const [t, id, key] = h.dim.split(":"), f = proj.floor.fixtures.find(x => x.id === id); if(!f) return;
       S.sel = { kind:"fix", id }; ui();
