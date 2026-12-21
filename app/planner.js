@@ -544,7 +544,7 @@ function bounds(){
   if(S.tab === "plan") return planBounds();
   if(S.tab === "iso") return isoBounds();
   const w = curWall();
-  return { x:-250, y:-w.height - 250, w:w.length + 600, h:w.height + 550 };
+  return { x:-350, y:-w.height - 300, w:w.length + 700, h:w.height + 800 };
 }
 function viewKey(){ return S.tab === "wall" ? "wall:" + curWall().id : S.tab + (S.tab === "iso" ? S.isoRot : ""); }
 function getView(){ return S.view[viewKey()] || fitView(); }
@@ -595,21 +595,46 @@ function wallList(){
 }
 const curWall = () => { const L = wallList(); return L[S.wall] || L[0]; };
 /* Прилади з плану, що стоять біля цієї стіни */
+/* Наскільки прилад «притулений» до стіни G: зазор від задньої грані до стіни, або Infinity */
+function wallGapOf(G, f){
+  const b = fixBox(f), dx = f.x - G.p.x, dy = f.y - G.p.y;
+  const t = dx * G.u.x + dy * G.u.y, dist = dx * G.n.x + dy * G.n.y;
+  const half = Math.abs(G.n.x) * b.w / 2 + Math.abs(G.n.y) * b.h / 2, wid = Math.abs(G.u.x) * b.w + Math.abs(G.u.y) * b.h;
+  if(dist < -50 || dist - half > 250 || t < 0 || t > G.length) return { gap:Infinity };
+  if(G.room){ const r = rooms().find(x => x.id === G.room); if(r && !inPoly({ x:f.x, y:f.y }, r.points)) return { gap:Infinity }; }
+  return { gap:Math.max(0, dist - half), t, wid };
+}
 function wallFixtures(W){
   const G = WGEO.get(W.id); if(!G) return [];
-  const out = [];
+  const out = [], all = autoWalls();
   for(const f of proj.floor.fixtures){
     if(f.type === "riser") continue;
-    const b = fixBox(f), dx = f.x - G.p.x, dy = f.y - G.p.y;
-    const t = dx * G.u.x + dy * G.u.y, dist = dx * G.n.x + dy * G.n.y;
-    const half = Math.abs(G.n.x) * b.w / 2 + Math.abs(G.n.y) * b.h / 2, wid = Math.abs(G.u.x) * b.w + Math.abs(G.u.y) * b.h;
-    if(dist < -50 || dist - half > 250 || t < -wid / 2 || t > G.length + wid / 2) continue;
-    if(G.room){ const r = rooms().find(x => x.id === G.room); if(r && !inPoly({ x:f.x, y:f.y }, r.points)) continue; }
+    const m = wallGapOf(G, f); if(m.gap === Infinity) continue;
+    /* кожен прилад — лише на одній стіні: до якої він ближче (кути не дублюються) */
+    if(all.some(A => { if(A.key === G.key) return false; const o = wallGapOf(A, f); return o.gap < m.gap - 1 || (Math.abs(o.gap - m.gap) <= 1 && (o.wid > m.wid + 1 || (Math.abs(o.wid - m.wid) <= 1 && A.key < G.key))); })) continue;
+    const t = m.t, wid = m.wid;
     const sys = new Set();
     for(const p of proj.floor.pipes) [p.points[0], p.points[p.points.length - 1]].forEach(pt => { if(fixtureAt(pt) === f) sys.add(p.system); });
     out.push({ f, x:Math.round(t), wid:Math.round(wid), sys });
   }
   return out;
+}
+/* Прилад на розгортці — впізнаваний силует, світлий, щоб виводи й труби були головними */
+function elevTop(f, z1){ return ({ wc:1150, sink:880, bath:560, mixer:1200, shower:2000, drain:20 })[f.type] || z1; }
+function elevShape(f, x, wid, k, sel){
+  const s = 1 / k, st = `stroke="${sel ? "#0A84FF" : "#9AA3AE"}" stroke-width="${(sel ? 2.4 : 1.2) * s}"`, fill = sel ? "rgba(10,132,255,.07)" : "#F4F6F9";
+  const L = x - wid / 2, R = x + wid / 2, d = fdef(f);
+  switch(f.type){
+    case "bath": return `<path d="M${L} 0V-560H${R}V0Z" fill="${fill}" ${st}/><path d="M${L + 30} -500H${R - 30}" ${st}/><path d="M${L + 60} 0V-40M${R - 60} 0V-40" ${st}/>`;
+    case "sink": { const w = Math.min(wid, 600); return `<path d="M${x - w / 2} -850H${x + w / 2}L${x + w / 2 - 40} -700Q${x} -660 ${x - w / 2 + 40} -700Z" fill="${fill}" ${st}/><path d="M${x} -680V-500H${x + 80}" fill="none" ${st} stroke-dasharray="${5 * s} ${4 * s}"/>`; }
+    case "wc": return `<rect x="${x - 250}" y="-1120" width="500" height="1120" fill="none" ${st} stroke-dasharray="${7 * s} ${5 * s}"/><rect x="${x - 125}" y="-1150" width="250" height="160" rx="12" fill="#fff" ${st}/><path d="M${x - 180} -420H${x + 180}L${x + 150} -320Q${x} -280 ${x - 150} -320Z" fill="${fill}" ${st}/>`;
+    case "mixer": return `<rect x="${x - 80}" y="${-f.hW - 80}" width="160" height="160" rx="20" fill="${fill}" ${st}/><circle cx="${x}" cy="${-f.hW}" r="45" fill="#fff" ${st}/>`;
+    case "shower": return `<path d="M${x} ${-f.hW}V-2000" ${st}/><circle cx="${x}" cy="-2000" r="90" fill="${fill}" ${st}/>`;
+    case "drain": return `<rect x="${L}" y="-20" width="${wid}" height="20" fill="${fill}" ${st}/>`;
+    case "radiator": { const z0 = Math.max(0, d.z[0]), z1 = Math.max(z0 + 40, d.z[1]); if(f.kind === "trench") return `<rect x="${L}" y="-15" width="${wid}" height="15" fill="${fill}" ${st}/>`;
+      const n = Math.max(3, Math.floor(wid / 90)); return `<rect x="${L}" y="${-z1}" width="${wid}" height="${z1 - z0}" rx="20" fill="${fill}" ${st}/>${Array.from({ length:n - 1 }, (_, i) => `<path d="M${L + wid * (i + 1) / n} ${-z1 + 20}V${-z0 - 20}" ${st}/>`).join("")}`; }
+    default: { const z0 = Math.max(0, d.z[0]), z1 = Math.max(z0 + 40, d.z[1]); return `<rect x="${L}" y="${-z1}" width="${wid}" height="${z1 - z0}" rx="${f.type === "boiler" ? 60 : 12}" fill="${fill}" ${st}/>`; }
+  }
 }
 /* Вікна й двері цієї стіни */
 function wallOpenings(W){
@@ -1061,11 +1086,11 @@ function drawWall(k, exp, wall){
   out += `<rect x="0" y="${-W.height}" width="${W.length}" height="${W.height}" fill="${exp ? "#fff" : "rgba(255,255,255,.45)"}" stroke="#3A3F47" stroke-width="${1.5 * s}"/>`;
   out += `<path d="M-200 0H${W.length + 200}" stroke="#1C1C1E" stroke-width="${3 * s}"/>`;
   out += `<path d="M-200 0H${W.length + 200}" stroke="#9AA3AE" stroke-width="${16 * s}" stroke-opacity=".25" transform="translate(0 ${9 * s})"/>`;
-  out += label(-12 * s, -8 * s, "±0.000", k, { anchor:"end", size:12, weight:850, color:"#1C1C1E" });
+  out += label(-12 * s, 4 * s, "±0.000", k, { anchor:"end", size:11, weight:850, color:"#1C1C1E" });
   out += label(W.length + 30 * s, 16 * s, "чистова підлога", k, { anchor:"end", size:10, color:"#5A616B" });
   out += dim(0, -W.height - 110, W.length, -W.height - 110, `${W.length}`, k, { color:"#3A3F47" });
   out += dim(W.length + 120, 0, W.length + 120, -W.height, `${W.height}`, k, { color:"#3A3F47" });
-  out += label(W.length / 2, -W.height - 190, W.name, k, { size:13, weight:850 });
+  out += label(W.length / 2, -W.height - 110 - 26 * s, W.name, k, { size:13, weight:850 });
   /* вікна й двері */
   for(const o of wallOpenings(W)){
     out += `<rect x="${o.x0}" y="${-o.z1}" width="${o.x1 - o.x0}" height="${o.z1 - o.z0}" fill="${o.win ? "rgba(90,200,250,.18)" : "rgba(154,163,174,.12)"}" stroke="#3A3F47" stroke-width="${1.3 * s}"/>`;
@@ -1074,7 +1099,7 @@ function drawWall(k, exp, wall){
     out += label((o.x0 + o.x1) / 2, -o.z1 + 18 * s, o.win ? (o.d.full ? "Вікно в підлогу" : `Вікно · підв. ${o.z0}`) : "Двері", k, { size:10, color:"#5A616B" });
   }
   /* труби, що йдуть уздовж цієї стіни (у підлозі), і підйоми до виводів */
-  const fl = wallFixtures(W);
+  const fl = wallFixtures(W), chain = [];
   const G = WGEO.get(W.id);
   if(G){
     const ZP = { cold:40, hot:110, heat_s:40, heat_r:110, sewer:0 }, order = ["sewer", "heat_r", "heat_s", "cold", "hot"];
@@ -1097,9 +1122,9 @@ function drawWall(k, exp, wall){
   fl.forEach(({ f, x, wid, sys }, i) => {
     const d = fdef(f), sel = !exp && S.sel && S.sel.kind === "fix" && S.sel.id === f.id;
     const z0 = Math.max(0, d.z[0]), z1 = Math.max(z0 + 20, d.z[1]);
-    const stc = sel ? "#0A84FF" : "#3A3F47";
-    out += `<g data-kind="fix" data-id="${f.id}"><rect x="${x - wid / 2}" y="${-z1}" width="${wid}" height="${z1 - z0}" rx="12" fill="${sel ? "rgba(10,132,255,.08)" : "rgba(230,236,243,.75)"}" stroke="${stc}" stroke-width="${(sel ? 2.4 : 1.3) * s}"/></g>`;
-    out += label(x, -z1 - 12 * s, d.short, k, { size:10.5 });
+    const top = elevTop(f, z1);
+    out += `<g data-kind="fix" data-id="${f.id}">${elevShape(f, x, wid, k, sel)}</g>`;
+    out += label(x, -top - 10 * s, d.short, k, { size:10, color:"#7A828C", weight:700 });
     const outs = [];
     const hasW = d.hW != null && f.type !== "drain", hasS = d.hS != null && f.type !== "drain" && f.type !== "riser";
     const water = ["cold", "hot", "heat_s", "heat_r"].filter(x => sys.has(x));
@@ -1121,14 +1146,22 @@ function drawWall(k, exp, wall){
     /* одна мітка H на кожну висоту приладу */
     [["hW", "H", "#0A84FF"], ["hS", "Hк", "#5A616B"]].forEach(([key, nm, col], j) => {
       const o = outs.filter(q => q.key === key); if(!o.length) return;
-      const xr = Math.max(...o.map(q => q.x)) + 60, z = f[key], txt = `${nm} ${z}`, tw = (txt.length * 7.2 + 14) * s, lx = xr + tw / 2 + 8 * s;
-      out += `<path d="M${xr - 40} ${-z}H${lx - tw / 2}" stroke="${col}" stroke-width="${0.9 * s}"/>`;
+      const left = key === "hS", z = f[key], txt = `${nm} ${z}`, tw = (txt.length * 7.2 + 14) * s;
+      const xr = left ? Math.min(...o.map(q => q.x)) - 60 : Math.max(...o.map(q => q.x)) + 60, lx = left ? xr - tw / 2 - 8 * s : xr + tw / 2 + 8 * s;
+      out += `<path d="M${xr + (left ? 40 : -40)} ${-z}H${lx + (left ? tw / 2 : -tw / 2)}" stroke="${col}" stroke-width="${0.9 * s}"/>`;
       if(exp) out += label(lx, -z + 4 * s, txt, k, { size:10.5, color:"#1C1C1E", weight:850 });
       else out += `<g data-dim="fh:${f.id}:${key}" transform="translate(${lx} ${-z})"><rect x="${-tw / 2}" y="${-12 * s}" width="${tw}" height="${24 * s}" rx="${6 * s}" fill="${col}"/><text y="${4.5 * s}" font-size="${12 * s}" font-weight="800" text-anchor="middle" fill="#fff">${txt}</text></g>`;
     });
     /* відстань від лівого кута до осі приладу */
-    if(sel || exp){ const yy = 120 + (exp ? (i % 2) * 90 : 0); out += dim(0, yy, x, yy, `X ${x}`, k, { edit:exp ? "" : `fx:${f.id}`, color:exp ? "#3A3F47" : "#0A84FF" }); }
+    outs.forEach(o => chain.push(Math.round(o.x)));
   });
+  /* ланцюжок розмірів X під підлогою: від лівого кута до кожного виводу */
+  const xs = [...new Set(chain.filter(v => v > 0 && v < W.length))].sort((a, b) => a - b);
+  if(xs.length){
+    const yy = 60 + 30 * s, pts = [0, ...xs, W.length];
+    for(let i = 1; i < pts.length; i++) if(pts[i] - pts[i - 1] >= 1) out += dim(pts[i - 1], yy, pts[i], yy, `${pts[i] - pts[i - 1]}`, k, { color:"#3A3F47" });
+    xs.forEach(v => { out += `<path d="M${v} 0V${yy + 8 * s}" stroke="#9AA3AE" stroke-width="${0.8 * s}" stroke-dasharray="${4 * s} ${3 * s}"/>`; });
+  }
   for(const it of W.items){
     const sel = !exp && S.sel && S.sel.kind === "wi" && S.sel.id === it.id;
     out += `<g data-kind="wi" data-id="${it.id}">${witemShape(it, k, sel)}</g>`;
@@ -1251,6 +1284,7 @@ function ctx(){
     if(o.type === "boiler") h += Object.entries(BOIL).map(([k2, b]) => `<button type="button" class="chip ${(o.kind || "round") === k2 ? "on" : ""}" onclick="P.setBoil('${k2}')">${b.label}</button>`).join("");
     if(o.type === "radiator") h += Object.entries(RAD).map(([k2, r]) => `<button type="button" class="chip ${(o.kind || "panel") === k2 ? "on" : ""}" onclick="P.setRad('${k2}')">${r.label}</button>`).join("");
     if(S.tab === "plan") h += `<button type="button" class="chip" onclick="P.rotate()">⟳ 90°</button>`;
+    else { const it = wallFixtures(curWall()).find(q => q.f === o); if(it) h += `<span class="num">X <input inputmode="numeric" pattern="[0-9]*" value="${it.x}" onchange="P.setFixX(this.value)" onfocus="this.select()"></span>`; }
     if(SIZED.includes(o.type)) h += `<span class="num">Ш <input inputmode="numeric" pattern="[0-9]*" value="${sz.w}" onchange="P.setFixSize('w',this.value)" onfocus="this.select()"></span><span class="num">Г <input inputmode="numeric" pattern="[0-9]*" value="${sz.h}" onchange="P.setFixSize('d',this.value)" onfocus="this.select()"></span>`;
     if(d.hW != null) h += `<span class="num">H <input inputmode="numeric" pattern="[0-9]*" value="${o.hW}" onchange="P.setFixH('hW',this.value)" onfocus="this.select()"></span>`;
     if(d.hS != null && o.type !== "drain") h += `<span class="num">Hк <input inputmode="numeric" pattern="[0-9]*" value="${o.hS}" onchange="P.setFixH('hS',this.value)" onfocus="this.select()"></span>`;
@@ -1278,7 +1312,7 @@ function hint(){
   else if(S.tab === "plan" && S.tool === "pipe") t = !S.draft ? `${MODES[S.mode].label}: торкніться початку траси. Пересунути креслення — двома пальцями`
     : `Ведіть пальцем — лінія тримає ${S.angle45 ? "90° або 45°" : "90°"}. Відпустіть — точка. Дотик у ту саму точку або до приладу — кінець`;
   else if(S.tab === "plan" && !proj.floor.fixtures.length && !proj.floor.pipes.length) t = hasRooms() ? "Додайте прилади з панелі внизу й перетягніть. Потім — «Траса»" : "Складна кімната чи кілька кімнат — «Кімната» внизу. Або додайте прилади й «Трасу»";
-  else if(S.tab === "wall" && WGEO.get(curWall().id) && wallList().length > 1 && !S.sel) t = "Гортайте пальцем вліво/вправо — наступна стіна. Сині цифри H — натисніть, щоб змінити висоту виводу";
+  else if(S.tab === "wall" && WGEO.get(curWall().id) && wallList().length > 1 && !S.sel && !S.wallHinted){ t = "Гортайте пальцем вліво/вправо — наступна стіна. Сині цифри H — натисніть, щоб змінити висоту"; clearTimeout(S.wht); S.wht = setTimeout(() => { S.wallHinted = true; hint(); }, 3500); }
   else if(S.tab === "wall" && !curWall().items.length && !wallFixtures(curWall()).length) t = "Біля цієї стіни на плані немає приладів. Можна додати водорозетку, змішувач чи вивід вручну";
   else if(S.sel && S.sel.kind === "wi") t = "Натисніть синю цифру H або X, щоб ввести точне значення";
   else if(S.tab === "plan" && S.sel && S.sel.kind === "pipe") t = "Потягніть відрізок траси (за кружечок або саму лінію) — він зсунеться паралельно, разом із парною трубою";
@@ -1960,7 +1994,7 @@ function close(){ clearTimeout(saveT); computeAll(); post({ type:"planner:save",
 /* ---------- Старт ---------- */
 window.P = { setTab, setTool, setMode, setDiam, toggle45, isoRotate, addFix, rotate, setFixH, del, pipeDiam, setWall, addWall, addWi, setXY,
   openSize, applySize, pickBg, calibStart, calibCancel, bgOpacity, bgRemove, delWall, clearTab, closeModal, finish, cancelDraft,
-  openSpec, setBrand, renameRoom:() => renameRoom(false), selRoom, addDoor, setDoor, addWindow:() => addDoor("window"), setFixSize, setRad, setBoil, setUfh, isoRoom:isoRoomSet, exportSheet, pickLib, toEstimate, toPassport, close,
+  openSpec, setBrand, renameRoom:() => renameRoom(false), selRoom, addDoor, setDoor, addWindow:() => addDoor("window"), setFixSize, setRad, setBoil, setFixX, setUfh, isoRoom:isoRoomSet, exportSheet, pickLib, toEstimate, toPassport, close,
   undo:() => { undo(); ui(); }, redo:() => { redo(); ui(); },
   zoomBy:f => { const r = svg.getBoundingClientRect(); zoomAt(f, r.left + r.width / 2, r.top + r.height / 2); },
   fit:() => { fitView(); draw(); },
