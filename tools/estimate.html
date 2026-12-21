@@ -20,13 +20,16 @@
 
 <link rel="stylesheet" href="shared/tools.css?v=20261121">
 <style>
-.er{display:grid;grid-template-columns:1fr 34px;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--ln)}
-.er:first-child{border-top:0;padding-top:0;margin-top:4px}
-.er3{display:grid;grid-template-columns:1fr 70px 1fr;gap:6px;grid-column:1/-1}
-.er label{display:flex;flex-direction:column;gap:3px;font-size:.7rem;font-weight:700;color:var(--tm)}
-.er .formInput{padding:9px 8px;font-size:.95rem;color:var(--t)}
-.ex{width:34px;height:40px;border-radius:12px;background:rgba(255,59,48,.12);color:#d70015;font-weight:700;align-self:end}
-.esum{grid-column:1/-1;font-size:.8rem;color:var(--ts);text-align:right}
+/* Компактний рядок (кошториси по 20–30 позицій): 1) назва + ✕, 2) к-сть · од. · ціна → сума. Підписи — один раз над списком */
+.er{display:grid;grid-template-columns:46px 66px 1fr auto;gap:5px;margin-top:6px;padding-top:6px;border-top:1px solid var(--ln);align-items:center}
+.er:first-child{border-top:0;padding-top:0;margin-top:2px}
+.er .formInput{padding:6px 8px;font-size:16px;line-height:1.2;color:var(--t);border-radius:10px;min-width:0}
+.er .en{grid-column:1/4}
+.er [data-f=qty],.er [data-f=unit]{text-align:center;padding:6px 4px}
+.ex{width:30px;height:30px;border-radius:9px;background:rgba(255,59,48,.1);color:#d70015;font-weight:700;font-size:.8rem;justify-self:end}
+.esum{font-size:.82rem;font-weight:700;color:var(--ts);text-align:right;min-width:64px;white-space:nowrap}
+.ehd{display:grid;grid-template-columns:46px 66px 1fr auto;gap:5px;font-size:.68rem;font-weight:700;color:var(--tm);margin:2px 0 4px}
+.ehd span{text-align:center}.ehd span:nth-child(3){text-align:left;padding-left:8px}.ehd span:last-child{min-width:64px;text-align:right}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .chip{padding:7px 10px;border-radius:12px;background:rgba(0,122,255,.1);color:var(--p);font-weight:600;font-size:.8rem}
 .mini{width:auto;display:inline-block;margin-top:10px;padding:8px 12px;border-radius:12px;background:rgba(0,122,255,.1);color:var(--p);font-weight:700;font-size:.82rem}
@@ -102,7 +105,7 @@ const { esc, toast, num } = SMUI;
 const $ = id => document.getElementById(id);
 /* Типові позиції комплексного монтажу сантехніки в новобудові. Ціни майстер вписує сам. */
 const QUICK = {
-  work: [["Точка водопостачання", "точка"], ["Точка каналізації", "точка"], ["Монтаж колектора", "шт"], ["Монтаж інсталяції", "шт"], ["Встановлення унітазу", "шт"], ["Встановлення змішувача", "шт"], ["Гідравлічні випробування", "система"], ["Штроблення", "м"]],
+  work: [["Точка водопостачання", "точка"], ["Точка каналізації", "точка"], ["Монтаж колектора", "шт"], ["Монтаж інсталяції", "шт"], ["Встановлення унітазу", "шт"], ["Встановлення змішувача", "шт"], ["Гідравлічні випробування", "сист."], ["Штроблення", "м"]],
   material: [["Труба PPR 20", "м"], ["Труба каналізаційна 50", "м"], ["Труба каналізаційна 110", "м"], ["Колектор", "шт"], ["Інсталяція", "шт"], ["Кран кульовий", "шт"], ["Фітинги", "компл"]]
 };
 /* Ключ передачі в et.app (той самий сайт). Новий ключ, наявні ключі et.app не чіпаємо. */
@@ -117,13 +120,15 @@ const filled = () => state.items.filter(i => String(i.name || "").trim());
 
 function rowHtml(it) {
   const i = state.items.indexOf(it);
-  return '<div class="er" data-i="' + i + '"><label>Назва<input class="formInput" data-f="name" value="' + esc(it.name) + '"></label><button type="button" class="ex" data-del="' + i + '" aria-label="Видалити">✕</button>' +
-    '<div class="er3"><label>Кількість<input class="formInput" data-f="qty" inputmode="decimal" value="' + esc(it.qty) + '"></label><label>Од.<input class="formInput" data-f="unit" value="' + esc(it.unit) + '"></label><label>Ціна, ₴<input class="formInput" data-f="price" inputmode="decimal" value="' + esc(it.price) + '" placeholder="0"></label></div>' +
-    '<div class="esum" data-s="' + i + '">' + (line(it) ? money(line(it)) : "") + "</div></div>";
+  return '<div class="er" data-i="' + i + '"><input class="formInput en" data-f="name" aria-label="Назва" placeholder="Назва" value="' + esc(it.name) + '"><button type="button" class="ex" data-del="' + i + '" aria-label="Видалити">✕</button>' +
+    '<input class="formInput" data-f="qty" inputmode="decimal" aria-label="Кількість" value="' + esc(it.qty) + '"><input class="formInput" data-f="unit" aria-label="Одиниця" value="' + esc(it.unit) + '"><input class="formInput" data-f="price" inputmode="decimal" aria-label="Ціна, ₴" value="' + esc(it.price) + '" placeholder="Ціна, ₴">' +
+    '<div class="esum" data-s="' + i + '">' + (line(it) ? money(line(it)) : "—") + "</div></div>";
 }
 function renderRows() {
-  $("works").innerHTML = state.items.filter(i => i.type === "work").map(rowHtml).join("") || '<p class="hint" style="margin:0">Додайте роботу кнопкою нижче.</p>';
-  $("mats").innerHTML = state.items.filter(i => i.type === "material").map(rowHtml).join("") || '<p class="hint" style="margin:0">Матеріали можна не вносити, якщо клієнт купує сам.</p>';
+  const hd = '<div class="ehd"><span>К-сть</span><span>Од.</span><span>Ціна, ₴</span><span>Сума</span></div>';
+  const w = state.items.filter(i => i.type === "work"), m = state.items.filter(i => i.type === "material");
+  $("works").innerHTML = w.length ? hd + w.map(rowHtml).join("") : '<p class="hint" style="margin:0">Додайте роботу кнопкою нижче.</p>';
+  $("mats").innerHTML = m.length ? hd + m.map(rowHtml).join("") : '<p class="hint" style="margin:0">Матеріали можна не вносити, якщо клієнт купує сам.</p>';
 }
 function renderSum() {
   const t = totals();
@@ -156,7 +161,7 @@ document.addEventListener("input", e => {
   const row = t.closest(".er[data-i]"); if (!row || !t.dataset.f) return;
   const it = state.items[+row.dataset.i]; if (!it) return;
   it[t.dataset.f] = t.value;
-  const s = row.querySelector("[data-s]"); if (s) s.textContent = line(it) ? money(line(it)) : "";
+  const s = row.querySelector("[data-s]"); if (s) s.textContent = line(it) ? money(line(it)) : "—";
   renderSum(); changed();
 });
 $("btnNew").addEventListener("click", () => {
