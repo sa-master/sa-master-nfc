@@ -218,7 +218,7 @@
    * ГАЛЕРЕЯ
    * ========================================================= */
 
-  const GALLERY_SIZE = 7;
+  const GALLERY_SIZE = document.querySelectorAll('#galleryTrack .gs').length || 6;   /* 2026-12-21: рахуємо слайди самі */
   const AUTOPLAY_MS = 4500;
   let currentSlide = 0;
   let galleryTimer = null;
@@ -274,9 +274,12 @@
   /* =========================================================
    * ІНТЕРАКТИВНЕ «ДО / ПІСЛЯ»
    * ========================================================= */
+  /* 2026-12-21: шторок може бути кілька — ініціюємо кожен слайд .gs.ba */
   function initBeforeAfter() {
-    const slide = $('baSlide');
-    const handle = $('baHandle');
+    document.querySelectorAll('.gs.ba').forEach((slide, idx) => initBeforeAfterOne(slide, idx));
+  }
+  function initBeforeAfterOne(slide, idx) {
+    const handle = slide.querySelector('.ba-h');
     if (!slide || !handle) return;
     let dragging = false;
 
@@ -329,7 +332,7 @@
     if (la) la.addEventListener('click', () => animateTo(0));
 
     // Підказка: ручка один раз «качнеться», щоб було зрозуміло, що її можна тягнути
-    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (idx === 0 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       setTimeout(() => {
         if (dragging) return;
         const seq = [50, 34, 66, 50];
