@@ -9938,6 +9938,7 @@ function renderProfileExtras(){
   if(!box) return;
   const app = navApp();
   box.innerHTML = `<button type="button" class="pfRow" onclick="closeProfile();setTimeout(openStockScreen,150)"><span><b>Склад</b><small>${stockList().length ? stockList().length + " поз. — залишки з об’єктів" : "залишки з об’єктів"}</small></span><i>›</i></button>
+    ${typeof etInstalled === "function" && !etInstalled() ? `<button type="button" class="pfRow" onclick="closeProfile();setTimeout(etInstallGo,150)"><span><b>Встановити et.app</b><small>іконка на екрані, як звичайний додаток</small></span><i>›</i></button>` : ""}
     <button type="button" class="pfRow" onclick="chooseNavApp()"><span><b>Навігатор</b><small>що відкривати на кнопці «Як добратись»: ${app ? NAV_APPS[app].name : "щоразу питати"}</small></span><i>›</i></button>`;
 }
 
@@ -27294,5 +27295,67 @@ setTimeout(() => {
 
 <!-- Лічильник активності (GoatCounter, без cookie, без параметрів адреси) -->
 <script src="/tools/shared/stats.js?v=20261221" defer></script>
+<script>
+/* ==== 2026-12-21: «Встановити et.app» — тонка смужка зверху (як Smart App Banner в Apple) ====
+   Android/Chrome: справжнє встановлення одним дотиком (beforeinstallprompt).
+   iPhone: сайт не може встановитися сам — після «Встановити» коротка підказка зі стрілкою на «Поділитися».
+   Не показуємо: уже відкрито з іконки, на комп'ютері, на екрані входу, після ✕ (30 днів).
+   Новий службовий ключ sacloud_install_hide (не синхронізується). Відкат: видалити цей блок і рядок у renderProfileExtras. */
+var etInstallEvt = null;
+function etInstalled(){ return (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true; }
+function etIsIos(){ return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1); }
+function etInstallCan(){ return !etInstalled() && (etIsIos() || etInstallEvt); }
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); etInstallEvt = e; etInstallMaybe(); });
+window.addEventListener("appinstalled", () => { etInstallEvt = null; etInstallBarClose(true); });
+(function(){
+  const st = document.createElement("style");
+  st.textContent = `#etInstBar{position:fixed;left:8px;right:8px;top:calc(env(safe-area-inset-top) + 8px);z-index:9000;display:flex;align-items:center;gap:10px;padding:9px 12px 9px 8px;background:var(--card,#fff);color:var(--t,#1C1C1E);border-radius:16px;box-shadow:0 8px 28px rgba(0,0,0,.22);transform:translateY(-140%);transition:transform .35s ease}
+#etInstBar.on{transform:none}
+#etInstBar .x{border:0;background:none;color:#8E8E93;font-size:15px;width:26px;height:26px;padding:0;cursor:pointer}
+#etInstBar img{width:38px;height:38px;border-radius:9px;flex:none}
+#etInstBar b{display:block;font-size:15px}#etInstBar small{display:block;font-size:12.5px;color:#8E8E93}
+#etInstBar .get{margin-left:auto;border:0;background:#0A84FF;color:#fff;font-weight:700;font-size:14px;padding:7px 15px;border-radius:999px;cursor:pointer;flex:none}
+#etInstTip{position:fixed;inset:0;z-index:9001;background:rgba(0,0,0,.45)}
+#etInstTip .tip{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 74px);transform:translateX(-50%);width:min(320px,calc(100% - 32px));background:var(--card,#fff);color:var(--t,#1C1C1E);border-radius:18px;padding:14px 16px;display:flex;gap:12px;align-items:center;box-shadow:0 10px 30px rgba(0,0,0,.35);font-size:15px;line-height:1.35}
+#etInstTip .tip img{width:44px;height:44px;border-radius:11px;flex:none}
+#etInstTip .tip:after{content:"";position:absolute;bottom:-9px;left:50%;margin-left:-10px;border:10px solid transparent;border-top-color:var(--card,#fff);border-bottom:0}
+#etInstTip .ar{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 14px);transform:translateX(-50%);color:#0A84FF;font-size:34px;font-weight:800;animation:etInstB 1s ease-in-out infinite}
+@keyframes etInstB{50%{transform:translate(-50%,6px)}}`;
+  document.head.appendChild(st);
+})();
+function etInstallHidden(){ const t = Number(localStorage.getItem("sacloud_install_hide") || 0); return t && Date.now() - t < 30 * 864e5; }
+function etInstallBusy(){ return document.querySelector(".onbScreen.open, #authScreen.open, .fullscreen.open, .sheet.open"); }
+function etInstallMaybe(){
+  if(!etInstallCan() || etInstallHidden() || document.getElementById("etInstBar")) return;
+  if(etInstallBusy()){ setTimeout(etInstallMaybe, 15000); return; }   /* не заважаємо входу й відкритим вікнам */
+  const bar = document.createElement("div");
+  bar.id = "etInstBar";
+  bar.innerHTML = `<button type="button" class="x" aria-label="Закрити" onclick="etInstallBarClose()">✕</button><img src="/app/icon-192.png" alt=""><div><b>et.app</b><small>${etIsIos() ? "Встановіть на екран iPhone" : "Встановіть як додаток"}</small></div><button type="button" class="get" onclick="etInstallGo()">Встановити</button>`;
+  document.body.appendChild(bar);
+  requestAnimationFrame(() => requestAnimationFrame(() => bar.classList.add("on")));
+}
+function etInstallBarClose(silent){
+  const bar = document.getElementById("etInstBar");
+  if(!silent) try{ localStorage.setItem("sacloud_install_hide", String(Date.now())); }catch(e){}
+  if(bar){ bar.classList.remove("on"); setTimeout(() => bar.remove(), 400); }
+}
+async function etInstallGo(){
+  if(etInstallEvt){
+    const e = etInstallEvt; etInstallEvt = null;
+    try{ e.prompt(); const r = await e.userChoice; if(r && r.outcome === "accepted") etInstallBarClose(true); }catch(err){}
+    return;
+  }
+  if(etInstalled()){ toast("et.app уже встановлено ✓"); return; }
+  if(!etIsIos()){ toast("Відкрийте меню браузера й оберіть «Встановити» або «Додати на головний екран»"); return; }
+  etInstallBarClose(true);
+  const t = document.createElement("div");
+  t.id = "etInstTip";
+  t.onclick = () => t.remove();
+  t.innerHTML = `<div class="tip"><img src="/app/icon-192.png" alt=""><div>Натисніть <b>Поділитися</b> внизу<br>і «<b>На початковий екран</b>»</div></div><div class="ar">↓</div>`;
+  document.body.appendChild(t);
+}
+/* Показуємо через кілька секунд після відкриття — коли головний екран уже намальовано */
+setTimeout(etInstallMaybe, 4000);
+</script>
 </body>
 </html>
