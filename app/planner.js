@@ -63,7 +63,14 @@ const RAD = {
   floor:  { label:"Підлоговий",      short:"Підл. радіатор", key:"radiator_floor", w:1000, h:250, hW:50,  z:[0, 400] },
   trench: { label:"Конвектор у підлозі", short:"Конвектор", key:"convector_trench", w:1500, h:250, hW:0,   z:[-110, 0] }
 };
-function fdef(f){ const d = FIX[f.type]; if(f.type !== "radiator") return d; const r = RAD[f.kind] || RAD.panel; return { ...d, ...r, label:`Радіатор: ${r.label.toLowerCase()}` }; }
+/* Бойлери: круглий або плаский */
+const BOIL = {
+  round: { label:"Круглий", short:"Бойлер",        key:"boiler",      w:450, h:450, hW:1200, z:[1200, 2000] },
+  flat:  { label:"Плаский", short:"Плаский бойлер", key:"boiler_flat", w:550, h:280, hW:1300, z:[1300, 2300] }
+};
+function fdef(f){ const d = FIX[f.type];
+  if(f.type === "boiler"){ const b = BOIL[f.kind] || BOIL.round; return { ...d, ...b, label:`Бойлер: ${b.label.toLowerCase()}` }; }
+  if(f.type !== "radiator") return d; const r = RAD[f.kind] || RAD.panel; return { ...d, ...r, label:`Радіатор: ${r.label.toLowerCase()}` }; }
 function fsize(f){ const d = fdef(f); return { w:f.w || d.w, h:f.d || d.h }; }
 const SIZED = ["mixer", "wc", "sink", "bath", "radiator", "towel", "collector", "boiler", "shower", "drain", "valve"];
 /* Елементи розгортки стіни */
@@ -765,7 +772,9 @@ function fixShape(f, k, selected){
     case "bath": return `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="30" fill="#fff" ${st}/><rect x="${-w / 2 + 70}" y="${-h / 2 + 70}" width="${w - 140}" height="${h - 140}" rx="${(h - 140) / 2}" fill="#EEF3F9" ${st}/><circle cx="${-w / 2 + 200}" cy="0" r="30" fill="none" ${st}/>`;
     case "shower": return `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="20" fill="#EEF3F9" ${st}/><circle cx="0" cy="0" r="30" fill="#fff" ${st}/>`;
     case "drain": return `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="8" fill="#EEF3F9" ${st}/><path d="M${-w / 2 + 30} -30H${w / 2 - 30}M${-w / 2 + 30} 0H${w / 2 - 30}M${-w / 2 + 30} 30H${w / 2 - 30}" ${st}/>`;
-    case "boiler": return `<circle r="${w / 2}" fill="#FFF1F0" ${st}/><circle r="${w / 2 - 60}" fill="none" ${st}/>`;
+    case "boiler":
+      if(f.kind === "flat") return `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="${Math.min(60, h / 3)}" fill="#FFF1F0" ${st}/><rect x="${-w / 2 + 50}" y="${-h / 2 + 50}" width="${w - 100}" height="${h - 100}" rx="20" fill="none" ${st}/>`;
+      return `<circle r="${w / 2}" fill="#FFF1F0" ${st}/><circle r="${w / 2 - 60}" fill="none" ${st}/>`;
     case "riser": return `<circle r="${w / 2}" fill="#E4E7EB" ${st}/><circle r="${w / 2 - 25}" fill="none" ${st}/>`;
     case "mixer": return `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="12" fill="#F5F7FA" ${st}/><circle cx="0" cy="0" r="${Math.min(w, h) / 2 - 15}" fill="#fff" ${st}/>`;
     case "valve": return `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="10" fill="#FFF4EC" ${st}/><path d="M${-w / 2 + 40} 0H${w / 2 - 40}" ${st}/><path d="M-40 -35L40 35M-40 35L40 -35" ${st}/><path d="M-40 -35V35M40 -35V35" ${st}/>`;
@@ -1214,6 +1223,7 @@ function ctx(){
   }else if(o && S.sel.kind === "fix"){
     const d = fdef(o), sz = fsize(o);
     h += `<span class="lbl">${esc(d.label)}</span>`;
+    if(o.type === "boiler") h += Object.entries(BOIL).map(([k2, b]) => `<button type="button" class="chip ${(o.kind || "round") === k2 ? "on" : ""}" onclick="P.setBoil('${k2}')">${b.label}</button>`).join("");
     if(o.type === "radiator") h += Object.entries(RAD).map(([k2, r]) => `<button type="button" class="chip ${(o.kind || "panel") === k2 ? "on" : ""}" onclick="P.setRad('${k2}')">${r.label}</button>`).join("");
     if(S.tab === "plan") h += `<button type="button" class="chip" onclick="P.rotate()">⟳ 90°</button>`;
     if(SIZED.includes(o.type)) h += `<span class="num">Ш <input inputmode="numeric" pattern="[0-9]*" value="${sz.w}" onchange="P.setFixSize('w',this.value)" onfocus="this.select()"></span><span class="num">Г <input inputmode="numeric" pattern="[0-9]*" value="${sz.h}" onchange="P.setFixSize('d',this.value)" onfocus="this.select()"></span>`;
@@ -1302,6 +1312,10 @@ function setFixSize(k, v){
   const f = selObj(); if(!f || S.sel.kind !== "fix") return;
   const n = numIn(v); if(!Number.isFinite(n) || n < 50 || n > 4000){ toast("Розмір — від 50 до 4000 мм"); ctx(); return; }
   commit(); f[k] = n; if(S.tab === "plan") placeFix(f, f.x, f.y); save(); ui();
+}
+function setBoil(kind){
+  const f = selObj(); if(!f || f.type !== "boiler") return;
+  commit(); f.kind = kind; delete f.w; delete f.d; f.hW = BOIL[kind].hW; if(S.tab === "plan") placeFix(f, f.x, f.y); save(); ui();
 }
 function setRad(kind){
   const f = selObj(); if(!f || f.type !== "radiator") return;
@@ -1921,7 +1935,7 @@ function close(){ clearTimeout(saveT); computeAll(); post({ type:"planner:save",
 /* ---------- Старт ---------- */
 window.P = { setTab, setTool, setMode, setDiam, toggle45, isoRotate, addFix, rotate, setFixH, del, pipeDiam, setWall, addWall, addWi, setXY,
   openSize, applySize, pickBg, calibStart, calibCancel, bgOpacity, bgRemove, delWall, clearTab, closeModal, finish, cancelDraft,
-  openSpec, setBrand, renameRoom:() => renameRoom(false), selRoom, addDoor, setDoor, addWindow:() => addDoor("window"), setFixSize, setRad, setUfh, isoRoom:isoRoomSet, exportSheet, pickLib, toEstimate, toPassport, close,
+  openSpec, setBrand, renameRoom:() => renameRoom(false), selRoom, addDoor, setDoor, addWindow:() => addDoor("window"), setFixSize, setRad, setBoil, setUfh, isoRoom:isoRoomSet, exportSheet, pickLib, toEstimate, toPassport, close,
   undo:() => { undo(); ui(); }, redo:() => { redo(); ui(); },
   zoomBy:f => { const r = svg.getBoundingClientRect(); zoomAt(f, r.left + r.width / 2, r.top + r.height / 2); },
   fit:() => { fitView(); draw(); },
