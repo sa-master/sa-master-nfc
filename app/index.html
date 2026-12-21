@@ -203,6 +203,11 @@ button{border:0;background:none;cursor:pointer;touch-action:manipulation}
 .profileLogoPreview img{width:100%;height:100%;object-fit:contain;display:block}
 
 .profileLogoActions{display:flex;flex:1 1 auto;gap:.375rem;min-width:0}
+.profileLogoPick{display:flex;align-items:center;gap:.75rem;flex:1 1 auto;min-width:0;background:none;padding:0;text-align:left;cursor:pointer;color:inherit}
+.profileLogoPick .profileLogoText{display:flex;flex-direction:column;gap:.125rem;min-width:0}
+.profileLogoPick .profileLogoText b{font-size:.9375rem;font-weight:700;color:var(--p)}
+.profileLogoPick .profileLogoText small{font-size:.75rem;color:var(--ts);line-height:1.3}
+.profileLogoPreview.empty{background:rgba(0,122,255,.06);border:1.5px dashed rgba(0,122,255,.45);color:var(--p);font-size:1.5rem;font-weight:500}
 
 .profileLogoButton{
   flex:1 1 auto;
@@ -219,13 +224,13 @@ button{border:0;background:none;cursor:pointer;touch-action:manipulation}
 
 .profileLogoReset{
   flex:0 0 auto;
-  height:2.5rem;
-  padding:0 .625rem;
-  border-radius:.75rem;
-  background:rgba(120,130,140,.12);
+  height:2rem;
+  padding:0 .25rem;
+  background:none;
   color:var(--ts);
-  font-size:.75rem;
-  font-weight:700;
+  font-size:.8125rem;
+  font-weight:600;
+  text-decoration:underline;
 }
 
 .heroDivider{
@@ -5374,12 +5379,14 @@ body:is(.etpw-master,.etpw-pro) :is([onclick^="openSupplierRates("],[onclick^="o
       <div class="fsCard">
         <div class="formGroup">
           <label class="formLabel">Логотип</label>
+          <!-- Логотип: натиск на коло = додати/змінити. Окремі кнопки «Змінити логотип» і «Стандартний» прибрано (2026-12-21),
+               «Прибрати» — лише маленьке посилання, коли логотип уже є. Відкат: повернути дві кнопки з git. -->
           <div class="profileLogoEditor">
-            <div class="profileLogoPreview" id="pfLogoPreview"></div>
-            <div class="profileLogoActions">
-              <button type="button" class="profileLogoButton" onclick="openProfileLogoPicker()">Змінити логотип</button>
-              <button type="button" class="profileLogoReset hidden" id="pfLogoResetButton" onclick="resetProfileLogo()">Стандартний</button>
-            </div>
+            <button type="button" class="profileLogoPick" onclick="openProfileLogoPicker()" aria-label="Додати або змінити логотип">
+              <span class="profileLogoPreview" id="pfLogoPreview"></span>
+              <span class="profileLogoText"><b id="pfLogoTitle">Додати логотип</b><small>Буде в кошторисах і PDF для клієнта</small></span>
+            </button>
+            <button type="button" class="profileLogoReset hidden" id="pfLogoResetButton" onclick="resetProfileLogo()">Прибрати</button>
           </div>
           <input type="file" id="pfLogoInput" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="handleProfileLogoChange(event)">
         </div>
@@ -5719,6 +5726,15 @@ async function phInit(){
     phOK = true;
   }catch(e){ phOK = false; }
   phReady = true; phReadyResolve();
+  /* Ремонт логотипа: раніше після синхронізації він ставав позначкою «phref:…» і зникав.
+     Якщо фото ще є — повертаємо його в профіль; якщо загублено — очищаємо, щоб не було «зламаного» кола. */
+  try{
+    if(phIsRef(profile.logoData)){
+      const img = phCache.get(profile.logoData.slice(PH_PREFIX.length)) || "";
+      profile.logoData = img; profileLogoDraft = img; saveProfileData();
+      try{ renderProfileLogoPreview(); }catch(e){}
+    }
+  }catch(e){}
   if(!phOK) return;
   /* Перенесення: фото, що ще лежать в об'єктах і журналі дій, — в окреме сховище */
   try{
@@ -5733,7 +5749,7 @@ async function phInit(){
   try{
     const used = new Set();
     const scan = t => { if(typeof t === "string") for(const m of t.matchAll(PH_REF_RE)) used.add(m[1]); };
-    scan(JSON.stringify(projects)); scan(localStorage.getItem(JRN_KEY)); Object.values(storePending).forEach(scan);
+    scan(JSON.stringify(projects)); scan(localStorage.getItem(JRN_KEY)); scan(localStorage.getItem(PROFILE_KEY)); Object.values(storePending).forEach(scan);
     const dead = Array.from(phCache.keys()).filter(k => !used.has(k));
     if(dead.length){ await phIdb("readwrite", st => { dead.forEach(k => st.delete(k)); }); dead.forEach(k => phCache.delete(k)); }
   }catch(e){}
@@ -5895,7 +5911,8 @@ function cloudApply(data){
       if(cloudIsDataKey(key)) existing.push(key);
     }
     existing.forEach(key => { if(!(key in data)) cloudDel(key); });
-    Object.keys(data).forEach(key => { if(cloudIsDataKey(key)) cloudSet(key, phPackText(String(data[key]))); });
+    /* Профіль (логотип) не пакуємо в окреме сховище фото: прибирання нижче його не бачить і стирало логотип */
+    Object.keys(data).forEach(key => { if(cloudIsDataKey(key)) cloudSet(key, key === PROFILE_KEY ? String(data[key]) : phPackText(String(data[key]))); });
   }finally{
     cloudSuppress = false;
   }
@@ -22547,7 +22564,7 @@ function handleBackupFile(event){
     try{
       Object.keys(current).forEach(key => localStorage.removeItem(key));
       Object.entries(payload.data).forEach(([key, value]) => {
-        if(isBackupKey(key) && typeof value === "string") localStorage.setItem(key, phPackText(value));
+        if(isBackupKey(key) && typeof value === "string") localStorage.setItem(key, key === PROFILE_KEY ? value : phPackText(value));
       });
     }catch(e){
       try{
@@ -22573,8 +22590,14 @@ function closeProfile(){
 function renderProfileLogoPreview(){
   const preview = document.getElementById("pfLogoPreview");
   const resetButton = document.getElementById("pfLogoResetButton");
-  if(preview) preview.innerHTML = profileLogoMarkup(profileLogoDraft, profileCompanyName());
-  if(resetButton) resetButton.classList.toggle("hidden", !profileLogoDraft);
+  const hasLogo = Boolean(profileLogoDraft) && !phIsRef(profileLogoDraft);
+  if(preview){
+    preview.classList.toggle("empty", !hasLogo);
+    preview.innerHTML = hasLogo ? profileLogoMarkup(profileLogoDraft, profileCompanyName()) : "+";
+  }
+  const title = document.getElementById("pfLogoTitle");
+  if(title) title.textContent = hasLogo ? "Змінити логотип" : "Додати логотип";
+  if(resetButton) resetButton.classList.toggle("hidden", !hasLogo);
 }
 
 function openProfileLogoPicker(){
@@ -22588,7 +22611,7 @@ function resetProfileLogo(){
   profileLogoDraft = "";
   renderProfileLogoPreview();
   profileAutoSave();
-  toast("Стандартний логотип et.app");
+  toast("Логотип прибрано");
 }
 
 function handleProfileLogoChange(event){
