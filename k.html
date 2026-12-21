@@ -374,6 +374,7 @@ function renderApproval(data){
       if(!r.ok) throw new Error(d.error || "");
       hideDock();
       st.className = "st ok"; st.textContent = "✓ Погоджено " + when(d.approvedAt);
+      if(window.SMStats) SMStats.event("klient-pogodyv-koshtorys");
       thanks(dateWord ? `Дякуємо! Дату ${dateWord} закріплено за вами. Майстер отримав ваше погодження.` : "Дякуємо! Майстер отримав ваше погодження.", false);
     }catch(e){ alert(e.message || "Немає з'єднання. Спробуйте ще раз."); ab.disabled = false; $("declineBtn").disabled = false; setApproveLabel(); }
   };
@@ -409,5 +410,7 @@ function renderApproval(data){
 window.addEventListener("hashchange", () => location.reload());
 load();
 </script>
+<!-- Лічильник активності (GoatCounter, без cookie, без параметрів адреси) -->
+<script src="/tools/shared/stats.js?v=20261221" defer></script>
 </body>
 </html>

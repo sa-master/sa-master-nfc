@@ -253,10 +253,22 @@ async function invite(i){
     const text = `Запрошую додати ваш етап робіт (${role}) у Паспорт мого об'єкта. Відкрийте посилання та увійдіть через Telegram:`;
     if(navigator.share){ try{ await navigator.share({ title:"Паспорт об'єкта", text, url: link }); }catch(e){} }
     LAST.invites = (LAST.invites || []).concat({ role, joined:false });
+    if(window.SMStats) SMStats.event("pasport-zaproshennia-maistra");
     out.innerHTML = `✓ Запрошення створено. Якщо не надіслали — ось кнопка:<a class="btn s" style="margin:.25rem 0" href="https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}" target="_blank" rel="noopener">Надіслати в Telegram</a>${esc(link)}`;
   }catch(e){ out.textContent = e.message; }
 }
 load();
+</script>
+<!-- Лічильник активності (GoatCounter, без cookie, без параметрів адреси) -->
+<script src="/tools/shared/stats.js?v=20261221" defer></script>
+<script>
+/* Події Паспорта для лічильника: відкрив клієнт (є ключ k), «Замовити сервіс», «Підібрати через SA-MASTER» */
+addEventListener("load", () => setTimeout(() => { if(window.SMStats && KEY) SMStats.event("pasport-vidkryv-klient"); }, 1500));
+document.addEventListener("click", e => {
+  const a = e.target.closest && e.target.closest("a[href*='t.me/sa_master_pro_bot?start=']"); if(!a || !window.SMStats) return;
+  if(a.href.includes("start=svc_")) SMStats.event("pasport-zamovyty-servis");
+  else if(a.href.includes("start=find_")) SMStats.event("pasport-pidibraty-maistra");
+});
 </script>
 </body>
 </html>
