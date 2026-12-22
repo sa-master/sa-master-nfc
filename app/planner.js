@@ -47,6 +47,7 @@ const FIX = {
   wc:        { label:"Інсталяція",      short:"Інсталяція", key:"installation_wc", w:500, h:700, hW:1050, hS:230, z:[0, 1120] },
   sink:      { label:"Умивальник",      short:"Умивальник", key:"sink",            w:600, h:450, hW:550, hS:500, z:[800, 850] },
   bath:      { label:"Ванна",           short:"Ванна",      key:"bathtub",         w:1700, h:750, hW:800, hS:100, z:[0, 550] },
+  cabin:     { label:"Душова кабіна",   short:"Душ. кабіна", key:"shower_cabin",    w:900, h:900, hW:1100, hS:60, z:[0, 150] },
   shower:    { label:"Змішувач душу",   short:"Душ",        key:"shower_mixer",    w:200, h:100, hW:1100, hS:null, z:[1050, 1200] },
   drain:     { label:"Душовий трап",    short:"Трап",       key:"shower_drain",    w:150, h:150, hW:null, hS:0, z:[0, 15] },
   boiler:    { label:"Бойлер",          short:"Бойлер",     key:"boiler",          w:450, h:450, hW:1200, hS:null, z:[1200, 2000] },
@@ -72,7 +73,7 @@ function fdef(f){ const d = FIX[f.type];
   if(f.type === "boiler"){ const b = BOIL[f.kind] || BOIL.round; return { ...d, ...b, label:`Бойлер: ${b.label.toLowerCase()}` }; }
   if(f.type !== "radiator") return d; const r = RAD[f.kind] || RAD.panel; return { ...d, ...r, label:`Радіатор: ${r.label.toLowerCase()}` }; }
 function fsize(f){ const d = fdef(f); return { w:f.w || d.w, h:f.d || d.h }; }
-const SIZED = ["mixer", "wc", "sink", "bath", "radiator", "towel", "collector", "boiler", "shower", "drain", "valve"];
+const SIZED = ["cabin", "mixer", "wc", "sink", "bath", "radiator", "towel", "collector", "boiler", "shower", "drain", "valve"];
 /* Елементи розгортки стіни */
 const WITEM = {
   wp_cold: { label:"Водорозетка ХВП", short:"Розетка ХВП", w:60, h:60, defH:550, system:"cold", diameter:16, key:d => `wallplate_${d.diameter}_12` },
@@ -637,7 +638,7 @@ function wallFixtures(W){
   return out;
 }
 /* Прилад на розгортці — впізнаваний силует, світлий, щоб виводи й труби були головними */
-function elevTop(f, z1){ return ({ wc:1150, sink:880, bath:560, mixer:1200, shower:2000, drain:20 })[f.type] || z1; }
+function elevTop(f, z1){ return ({ cabin:2000,  wc:1150, sink:880, bath:560, mixer:1200, shower:2000, drain:20 })[f.type] || z1; }
 function elevShape(f, x, wid, k, sel){
   const s = 1 / k, st = `stroke="${sel ? "#0A84FF" : "#9AA3AE"}" stroke-width="${(sel ? 2.4 : 1.2) * s}"`, fill = sel ? "rgba(10,132,255,.07)" : "#F4F6F9";
   const L = x - wid / 2, R = x + wid / 2, d = fdef(f);
@@ -647,6 +648,7 @@ function elevShape(f, x, wid, k, sel){
     case "wc": return `<rect x="${x - 250}" y="-1120" width="500" height="1120" fill="none" ${st} stroke-dasharray="${7 * s} ${5 * s}"/><rect x="${x - 125}" y="-1150" width="250" height="160" rx="12" fill="#fff" ${st}/><path d="M${x - 180} -420H${x + 180}L${x + 150} -320Q${x} -280 ${x - 150} -320Z" fill="${fill}" ${st}/>`;
     case "mixer": return `<rect x="${x - 80}" y="${-f.hW - 80}" width="160" height="160" rx="20" fill="${fill}" ${st}/><circle cx="${x}" cy="${-f.hW}" r="45" fill="#fff" ${st}/>`;
     case "shower": return `<path d="M${x} ${-f.hW}V-2000" ${st}/><circle cx="${x}" cy="-2000" r="90" fill="${fill}" ${st}/>`;
+    case "cabin": return `<rect x="${L}" y="-150" width="${wid}" height="150" fill="${fill}" ${st}/><rect x="${L + 20}" y="-2000" width="${wid - 40}" height="1850" fill="rgba(90,200,250,.08)" ${st}/><path d="M${x} -2000V-1850" ${st}/><circle cx="${x}" cy="-1850" r="70" fill="#fff" ${st}/>`;
     case "drain": return `<rect x="${L}" y="-20" width="${wid}" height="20" fill="${fill}" ${st}/>`;
     case "radiator": { const z0 = Math.max(0, d.z[0]), z1 = Math.max(z0 + 40, d.z[1]); if(f.kind === "trench") return `<rect x="${L}" y="-15" width="${wid}" height="15" fill="${fill}" ${st}/>`;
       const n = Math.max(3, Math.floor(wid / 90)); return `<rect x="${L}" y="${-z1}" width="${wid}" height="${z1 - z0}" rx="20" fill="${fill}" ${st}/>${Array.from({ length:n - 1 }, (_, i) => `<path d="M${L + wid * (i + 1) / n} ${-z1 + 20}V${-z0 - 20}" ${st}/>`).join("")}`; }
@@ -867,6 +869,7 @@ function fixShape(f, k, selected){
       return `<circle r="${w / 2}" fill="#FFF1F0" ${st}/><circle r="${w / 2 - 60}" fill="none" ${st}/>`;
     case "riser": return `<circle r="${w / 2}" fill="#E4E7EB" ${st}/><circle r="${w / 2 - 25}" fill="none" ${st}/>`;
     case "mixer": return `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="12" fill="#F5F7FA" ${st}/><circle cx="0" cy="0" r="${Math.min(w, h) / 2 - 15}" fill="#fff" ${st}/>`;
+    case "cabin": return `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="20" fill="#EEF3F9" ${st}/><rect x="${-w / 2 + 40}" y="${-h / 2 + 40}" width="${w - 80}" height="${h - 80}" rx="12" fill="none" ${st}/><path d="M${-w / 2 + 40} ${-h / 2 + 40}L${w / 2 - 40} ${h / 2 - 40}M${w / 2 - 40} ${-h / 2 + 40}L${-w / 2 + 40} ${h / 2 - 40}" stroke="${selected ? "#0A84FF" : "#3A3F47"}" stroke-width="${0.8 * s}" stroke-dasharray="${6 * s} ${5 * s}"/><circle r="45" fill="#fff" ${st}/><path d="M${w / 2} ${h / 2 - Math.min(w, h) * 0.55}A${Math.min(w, h) * 0.55} ${Math.min(w, h) * 0.55} 0 0 0 ${w / 2 - Math.min(w, h) * 0.55} ${h / 2}" fill="none" stroke="${selected ? "#0A84FF" : "#3A3F47"}" stroke-width="${0.8 * s}" stroke-dasharray="${5 * s} ${4 * s}"/>`;
     case "valve": return `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="10" fill="#FFF4EC" ${st}/><path d="M${-w / 2 + 40} 0H${w / 2 - 40}" ${st}/><path d="M-40 -35L40 35M-40 35L40 -35" ${st}/><path d="M-40 -35V35M40 -35V35" ${st}/>`;
     case "radiator":
       if(f.kind === "trench") return `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="6" fill="#FFF4EC" ${st} stroke-dasharray="${8 * s} ${5 * s}"/>${Array.from({ length:Math.max(3, Math.floor(w / 60)) }, (_, i) => `<path d="M${-w / 2 + 30 + i * 60} ${-h / 2 + 30}V${h / 2 - 30}" ${st}/>`).join("")}`;
@@ -1086,7 +1089,7 @@ function drawIso(k, exp){
   }
   /* прилади — від дальніх до ближніх */
   const fx = F.fixtures.slice().sort((a, b) => { const ra = isoRotPt(a.x, a.y), rb = isoRotPt(b.x, b.y); return (ra.x + ra.y) - (rb.x + rb.y); });
-  const fill = { collector:"#FFE8B3", wc:"#E6ECF3", sink:"#FFFFFF", bath:"#FFFFFF", shower:"#E6ECF3", drain:"#C9D1DB", boiler:"#FFD9D6", radiator:"#FFE3CC", towel:"#FFE3CC", valve:"#FFE3CC", mixer:"#F5F7FA" };
+  const fill = { collector:"#FFE8B3", wc:"#E6ECF3", sink:"#FFFFFF", bath:"#FFFFFF", shower:"#E6ECF3", drain:"#C9D1DB", boiler:"#FFD9D6", radiator:"#FFE3CC", towel:"#FFE3CC", valve:"#FFE3CC", mixer:"#F5F7FA", cabin:"#E6ECF3" };
   for(const f of fx){
     const d = fdef(f);
     if(f.type === "riser"){
@@ -1279,6 +1282,7 @@ const ICON = {
   valve:'<path d="M3 12h18"/><path d="M8 7l8 10M8 17l8-10M8 7v10M16 7v10"/>',
   window:'<path d="M3 9h18M3 15h18M3 9v6M21 9v6M12 9v6"/>',
   door:'<path d="M3 20h3M18 20h3M6 20V5"/><path d="M6 5a15 15 0 0 1 12 15" stroke-dasharray="2 2.4"/>',
+  cabin:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 3l18 18M21 3L3 21" stroke-dasharray="2 2"/><circle cx="12" cy="12" r="2"/>',
   room:'<path d="M3 3h12v5h6v13H3z"/><circle cx="3" cy="3" r="1.6"/><circle cx="15" cy="8" r="1.6"/>'
 };
 const ic = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[n] || ""}</svg>`;
