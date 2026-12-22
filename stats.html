@@ -25,7 +25,7 @@ h1{font-size:1.2rem;letter-spacing:-.4px;line-height:1.15}
 .bar{flex:1;height:6px;border-radius:6px;background:var(--bgs);overflow:hidden}.bar i{display:block;height:100%;border-radius:6px;background:var(--p)}
 .warn .v{color:#C93400}.warn .bar i{background:#FF9500}
 @media(prefers-color-scheme:dark){.warn .v{color:#FF9F0A}.seg .on{background:#3A3A3C;color:#fff}}
-.one{display:flex;align-items:center;justify-content:space-between}.one .l{font-size:.92rem;font-weight:700}.one .n{font-size:1.4rem;font-weight:800;line-height:1}
+.one{display:flex;align-items:center;gap:18px}.v2{text-align:right;font-size:.7rem;color:var(--ts);line-height:1.2}.v2 .n{display:block;color:var(--t);margin-bottom:2px}.one .l{flex:1;font-size:.92rem;font-weight:700}.one .n{font-size:1.4rem;font-weight:800;line-height:1}
 .now{display:flex;align-items:center;gap:10px;background:#FFF1DC;border-color:rgba(255,149,0,.45)}.now .n{font-size:2.2rem;font-weight:900;line-height:1;color:#C93400}
 .now .l{display:block;font-size:.92rem;font-weight:700;line-height:1.2}.now .src{display:block;font-size:.76rem;color:var(--ts);margin-top:1px}.now .go{margin-left:auto;flex:none;font-size:.8rem;font-weight:700;color:var(--p)}
 .now.ok{background:#E3F6E8;border-color:rgba(52,199,89,.35)}
@@ -43,7 +43,7 @@ h1{font-size:1.2rem;letter-spacing:-.4px;line-height:1.15}
 <!-- Порядок = важливість: що чекає дії → заявки → відвідування → кошториси → що просять → решта -->
 <a class="g box now" id="now" href="https://t.me/sa_master_pro_bot" hidden></a>
 <div class="g box" id="leads" hidden><button type="button" class="fold" data-fold="leads"><span class="n" id="leadsN"></span><span><span class="l" id="leadsL"></span><span class="src" id="leadsSrc"></span></span></button><div id="leadsBody"></div></div>
-<div class="g box one"><span class="l">Відвідувань сайту</span><span class="n" id="visits">—</span></div>
+<div class="g box one"><span class="l">Відвідувань сайту</span><span class="v2"><b class="n" id="visitsToday">—</b>сьогодні</span><span class="v2"><b class="n" id="visits">—</b><span id="visitsFor"></span></span></div>
 <div class="g box" id="fun"><button type="button" class="fold" data-fold="fun"><span><span class="l">Кошториси</span><span class="src" id="funSrc"></span></span></button><div id="funBody"></div></div>
 <div class="g box" id="works" hidden><button type="button" class="fold" data-fold="works"><span><span class="l">Що просять найчастіше</span><span class="src" id="worksSrc"></span></span></button><div id="worksBody"></div></div>
 <div class="grid">
@@ -134,6 +134,8 @@ async function load(){
     const f = d.funnel || {};
     $("funSrc").textContent = `надіслано ${fmt(f.sentLink)} · погоджено ${fmt(f.approved)}`;
     $("funBody").innerHTML = bars([["Склали кошторис", f.estimates], ["Надіслали посиланням", f.sentLink], ["Клієнт погодив", f.approved]], Math.max(f.estimates || 0, f.sentLink || 0, f.approved || 0));
+    $("visitsToday").textContent = fmt(d.visitsToday);   /* день за Києвом */
+    $("visitsFor").textContent = { week: "за 7 днів", month: "за місяць", all: "увесь час" }[PERIOD];
     $("visits").textContent = fmt(f.visits);   /* сума відвідувань сторінок, не унікальні люди */
     $("ft").textContent = `Оновлено ${new Date(d.updatedAt).toLocaleString("uk-UA", { day:"numeric", month:"long", hour:"2-digit", minute:"2-digit" })}`;
   }catch(e){ $("body").hidden = true; $("msg").hidden = false; $("msg").textContent = e.message; }

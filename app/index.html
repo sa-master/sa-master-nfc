@@ -5849,6 +5849,7 @@ let cloudBusy = false;
 let cloudLastError = "";
 /* Поки йде перша перевірка хмари, службові записи при запуску (міграції, стандартні роботи) не вважаються змінами. */
 let cloudStarting = true;
+let cloudReloading = false;   /* дані з хмари вже записано, сторінка ось-ось перезавантажиться: старі дані з пам'яті зберігати не можна */
 let cloudStartupWrites = false;
 /* DATA-01: якщо людина вже щось змінила, поки йде перша перевірка хмари, — це її зміна, а не службова.
    Тоді не перезаписуємо мовчки новішою хмарною версією, а питаємо (як при звичайному конфлікті). */
@@ -5857,7 +5858,8 @@ let cloudStartupUserWrites = false;
 ["pointerdown", "keydown"].forEach(ev => document.addEventListener(ev, () => { cloudUserActed = true; }, { capture:true, passive:true }));
 
 function cloudIsDataKey(key){
-  return typeof key === "string" && (key.startsWith("sa_") || key.startsWith("plumber_")) && key !== "sa_lastBackupAt";
+  return typeof key === "string" && (key.startsWith("sa_") || key.startsWith("plumber_")) && key !== "sa_lastBackupAt"
+    && key !== "sa_tools_estimate_handoff";   /* передача зі «Швидкого кошторису»: лише на цьому пристрої, завантаження з хмари не має її стирати */
 }
 
 function cloudGet(key){ try{ return localStorage.getItem(key); }catch(e){ return null; } }
@@ -6068,6 +6070,7 @@ async function cloudPush(force){
 async function cloudPullAndReload(){
   const { status, body } = await cloudFetch("/sync");
   if(status !== 200 || !body || !body.data) throw new Error("pull");
+  cloudReloading = true;
   cloudApply(body.data);
   cloudSet(CLOUD_REV_KEY, String(body.rev));
   cloudSet(CLOUD_AT_KEY, body.savedAt || "");
@@ -6639,6 +6642,7 @@ async function authComplete(result){
   await cloudCheckRemote(true);
   render();
   try{ importEstimateFromTools(); }catch(e){ console.error(e); }   /* кошторис зі «Швидкого кошторису», що чекав на вхід */
+  requestImportRun();   /* заявка з бота, що чекала на вхід */
   if(shouldShowOnboarding() && !passInvitePending()) setTimeout(openOnboarding, 250);   /* запрошений майстер: спершу його етап, анкета — після */
 }
 
@@ -6683,6 +6687,7 @@ function authSkip(){
   cloudSet(CLOUD_SKIP_KEY, "1");
   closeAuthScreen();
   try{ importEstimateFromTools(true); }catch(e){ console.error(e); }
+  requestImportRun(true);
   if(shouldShowOnboarding()) setTimeout(openOnboarding, 200);
 }
 
@@ -7448,20 +7453,61 @@ function clearRequestImportParams(url){
   history.replaceState({}, document.title, url.pathname + (query ? "?" + query : "") + url.hash);
 }
 
-async function importRequestFromTelegramLink(){
+/* Заявка з посилання спершу чекає тут (ключ не синхронізується), а об'єкт створюється лише після входу й першої
+   перевірки хмари. Інакше дані з хмари замінювали щойно створений об'єкт. Запис прибираємо, коли об'єкт збережено. */
+const REQUEST_PENDING_KEY = "sacloud_request_import";
+const REQUEST_PENDING_DAYS = 30;   /* стільки ж діє посилання з бота */
+let requestImportBusy = false;
+
+function requestPendingList(){
+  try{
+    const list = JSON.parse(cloudGet(REQUEST_PENDING_KEY) || "[]");
+    return Array.isArray(list) ? list.filter(x => x && x.code && x.token && x.api && Date.now() - Number(x.at || 0) < REQUEST_PENDING_DAYS * 86400000) : [];
+  }catch(e){ return []; }
+}
+function requestPendingDrop(code){
+  const rest = requestPendingList().filter(x => x.code !== code);
+  if(rest.length) cloudSet(REQUEST_PENDING_KEY, JSON.stringify(rest)); else cloudDel(REQUEST_PENDING_KEY);
+}
+
+function importRequestFromTelegramLink(){
   const pageUrl = new URL(window.location.href);
   const requestCode = String(pageUrl.searchParams.get(REQUEST_IMPORT_PARAM) || "").trim();
   const token = String(pageUrl.searchParams.get("token") || "").trim();
   const api = String(pageUrl.searchParams.get("api") || "").trim();
 
-  if(!requestCode || !token || !api) return;
+  if(requestCode && token && api){
+    const rest = requestPendingList().filter(x => x.code !== requestCode);
+    cloudSet(REQUEST_PENDING_KEY, JSON.stringify([...rest, { code: requestCode, token, api, at: Date.now() }].slice(-10)));
+    if(requestPendingList().some(x => x.code === requestCode)) clearRequestImportParams(pageUrl);
+  }
+  requestImportRun();
+}
 
+async function requestImportRun(force){
+  if(requestImportBusy || !requestPendingList().length) return;
+  if(authNeeded() && !force && !cloudGet(CLOUD_SKIP_KEY)){
+    setTimeout(() => toast("Увійдіть, і об'єкт із заявки з'явиться сам", 4500), 900);
+    return;
+  }
+  requestImportBusy = true;
+  try{
+    for(let i = 0; (cloudStarting || cloudBusy) && i < 200; i++) await new Promise(done => setTimeout(done, 300));
+    if(cloudStarting || cloudBusy) return;   /* хмара ще зайнята: спробуємо під час наступного відкриття */
+    for(const item of requestPendingList()){
+      if(cloudReloading) return;
+      await importRequest(item);
+    }
+  }finally{ requestImportBusy = false; }
+}
+
+async function importRequest({ code: requestCode, token, api }){
   const existing = projects.find(project => project.sourceRequestCode === requestCode);
   if(existing){
-    clearRequestImportParams(pageUrl);
+    requestPendingDrop(requestCode);
     currentProjectId = existing.id;
     render();
-    toast("Ця заявка вже є у калькуляторі");
+    toast("Об'єкт із цієї заявки вже є");
     return;
   }
 
@@ -7470,6 +7516,7 @@ async function importRequestFromTelegramLink(){
     apiUrl = new URL(api);
     if(apiUrl.protocol !== "https:") throw new Error("insecure api");
   }catch(e){
+    requestPendingDrop(requestCode);
     toast("Некоректне посилання із заявки");
     return;
   }
@@ -7480,9 +7527,15 @@ async function importRequestFromTelegramLink(){
 
     const response = await fetch(endpoint.toString(), { method:"GET", cache:"no-store" });
     const payload = await response.json().catch(() => null);
+    if(response.status === 403 || response.status === 404){   /* посилання недійсне: повторювати немає сенсу */
+      requestPendingDrop(requestCode);
+      toast(payload?.error || "Заявка недоступна", 4000);
+      return;
+    }
     if(!response.ok || !payload?.ok || !payload.request){
       throw new Error(payload?.error || "request unavailable");
     }
+    if(cloudReloading) return;
 
     const lead = payload.request;
     const now = new Date().toISOString();
@@ -7525,13 +7578,13 @@ async function importRequestFromTelegramLink(){
 
     projects.push(importedProject);
     saveProjects();
-    clearRequestImportParams(pageUrl);
+    requestPendingDrop(requestCode);
     currentProjectId = importedProject.id;
     render();
-    toast("Заявку додано до прорахунку");
+    toast("Об'єкт із заявки створено ✓");
   }catch(e){
     console.error("Request import failed:", e);
-    toast("Не вдалося завантажити заявку. Спробуйте ще раз.");
+    toast("Не вдалося завантажити заявку. Спробую ще раз, коли знову відкриєте et.app.", 4500);
   }
 }
 
@@ -7539,6 +7592,8 @@ async function importRequestFromTelegramLink(){
    Створює новий об'єкт із позиціями; далі майстер надсилає кошторис клієнту як завжди (Паспорт створиться сам). */
 function importEstimateFromTools(force){
   const KEY = "sa_tools_estimate_handoff";
+  if(cloudReloading) return;   /* додасться після перезавантаження */
+  if(cloudEnabled() && (cloudStarting || cloudBusy)){ setTimeout(() => { try{ importEstimateFromTools(force); }catch(e){ console.error(e); } }, 400); return; }   /* спершу дані з хмари, інакше вони замінять новий кошторис */
   let raw = null;
   try{ raw = localStorage.getItem(KEY); }catch(e){ return; }
   if(!raw) return;
