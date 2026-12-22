@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="format-detection" content="telephone=no">
+<title>Відповідь на заявку — SA-MASTER</title>
+<link rel="icon" href="/logo.png">
+<style>
+/* Кнопка «Відповісти» із заявки в Telegram (sa-master-worker/src/lib/reply-link.js).
+   Дані заявки — після # у посиланні: на сервер вони не передаються. */
+@font-face{font-family:"Russo One";src:url(/fonts/russo-one.woff2) format("woff2");font-display:swap}
+:root{color-scheme:light dark;--bg:#f2f3f7;--card:#fff;--t:#1c1c1e;--tm:#626870;--p:#1F6BF2;--pt:#1F6BF2;--br:rgba(120,120,128,.22)}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#1a1d23;--t:#f2f3f5;--tm:#9aa1ab;--pt:#7FB0FF;--br:rgba(255,255,255,.12)}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--t);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+.wrap{max-width:34rem;margin:0 auto;padding:1rem 1rem calc(1.5rem + env(safe-area-inset-bottom))}
+h1{font-family:"Russo One",sans-serif;font-weight:400;font-size:1.5rem;line-height:1.2;margin:.25rem 0}
+.sub{color:var(--tm);margin:0 0 1rem;overflow-wrap:anywhere}
+.said{background:var(--card);border:1px solid var(--br);border-radius:1rem;padding:.75rem .875rem;margin:0 0 1rem;white-space:pre-line;overflow-wrap:anywhere}
+.said b{display:block;font-size:.8125rem;color:var(--tm)}
+.tabs{display:flex;flex-wrap:wrap;gap:.5rem;margin:0 0 .75rem}
+button,.btn{font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.tabs button{min-height:2.75rem;padding:0 .875rem;border-radius:1.375rem;border:1px solid var(--br);background:var(--card);color:var(--t);font-size:.9375rem}
+.tabs button[aria-pressed=true]{background:var(--p);border-color:var(--p);color:#fff;font-weight:600}
+textarea{display:block;width:100%;min-height:11rem;padding:.875rem;border:1px solid var(--br);border-radius:1rem;background:var(--card);color:var(--t);font:inherit;resize:vertical}
+:focus-visible{outline:2px solid var(--pt);outline-offset:2px}
+.send{display:grid;grid-template-columns:1fr 1fr;gap:.625rem;margin:.875rem 0 0}
+.btn{display:flex;align-items:center;justify-content:center;min-height:3.125rem;border-radius:.875rem;border:1px solid var(--br);background:var(--card);color:var(--pt);font-weight:700;text-decoration:none}
+.btn.tg{background:var(--p);border-color:var(--p);color:#fff}
+.hint{color:var(--tm);font-size:.875rem;margin:.75rem 0 0}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div id="app" hidden>
+    <h1 id="who"></h1>
+    <p class="sub" id="meta"></p>
+    <div class="said" id="said" hidden><b>Клієнт написав</b><span id="desc"></span></div>
+    <div class="tabs" id="tabs" role="group" aria-label="Шаблон відповіді"></div>
+    <textarea id="text" aria-label="Текст відповіді"></textarea>
+    <div class="send">
+      <a class="btn tg" id="tg">Telegram</a>
+      <a class="btn" id="viber">Viber</a>
+      <a class="btn" id="wa">WhatsApp</a>
+      <a class="btn" id="sms">SMS</a>
+      <a class="btn" id="call">Подзвонити</a>
+      <button class="btn" id="copy" type="button">Копіювати</button>
+    </div>
+    <p class="hint" id="hint" role="status">Текст можна змінити. Відкриється чат із клієнтом, надсилаєте ви самі. Для Viber текст скопіюється, у чаті його треба вставити.</p>
+  </div>
+  <div id="bad" hidden>
+    <h1>Посилання неповне</h1>
+    <p class="sub">Поверніться в Telegram і натисніть «Відповісти» під заявкою ще раз.</p>
+  </div>
+</main>
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+
+  function read(){
+    try{
+      const raw = location.hash.slice(1).replace(/-/g,'+').replace(/_/g,'/');
+      const bytes = Uint8Array.from(atob(raw), c => c.charCodeAt(0));
+      const d = JSON.parse(new TextDecoder().decode(bytes));
+      const phone = String(d.p || '').replace(/\D/g,'');
+      if(phone.length < 10 || phone.length > 15) return null;
+      const s = v => typeof v === 'string' ? v.trim() : '';
+      return { phone, code:s(d.c), name:s(d.n), place:[s(d.l), s(d.a)].filter(Boolean).join(', '), desc:s(d.d) };
+    }catch(e){ return null; }
+  }
+
+  const r = read();
+  if(!r){ $('bad').hidden = false; return; }
+
+  const first = r.name.split(/\s+/)[0];
+  const hi = `Доброго дня${first ? ', ' + first : ''}! Це SA-MASTER.`;
+  const about = r.place ? ` (${r.place})` : '';
+  const TEMPLATES = [
+    ['Уточнити', r.desc
+      ? `${hi} Отримали вашу заявку${about}. Щоб зорієнтувати по роботах і вартості, хочу уточнити кілька деталей. Коли вам зручно поговорити?`
+      : `${hi} Отримали вашу заявку${about}. Підкажіть, будь ласка, що саме потрібно зробити і коли вам зручно поговорити?`],
+    ['Домовитись про огляд', `${hi} Отримали вашу заявку${about}. Щоб точно оцінити роботи, хочу під’їхати й подивитися на місці. Який день і час вам зручні?`],
+    ['Не додзвонився', `${hi} Телефонував щодо вашої заявки${about}, але не додзвонився. Напишіть, будь ласка, коли вам зручно поговорити.`],
+    ['Відмовити', `${hi} Дякуємо за заявку${about}. На жаль, зараз не зможемо взяти цю роботу. Вибачте за незручності.`],
+  ];
+
+  function links(){
+    const text = encodeURIComponent($('text').value.trim());
+    $('tg').href = `https://t.me/+${r.phone}?text=${text}`;
+    $('wa').href = `https://wa.me/${r.phone}?text=${text}`;
+    $('sms').href = `sms:+${r.phone}?&body=${text}`; // «?&» розуміють і iPhone, і Android
+  }
+
+  function choose(i){
+    [...$('tabs').children].forEach((b, n) => b.setAttribute('aria-pressed', String(n === i)));
+    $('text').value = TEMPLATES[i][1];
+    links();
+  }
+
+  // Синхронне копіювання: встигає спрацювати до переходу у Viber.
+  function copyNow(){
+    const t = document.createElement('textarea');
+    t.value = $('text').value.trim();
+    t.readOnly = true;
+    t.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+    document.body.appendChild(t);
+    t.select();
+    t.setSelectionRange(0, t.value.length);
+    let ok = false;
+    try{ ok = document.execCommand('copy'); }catch(e){}
+    t.remove();
+    return ok;
+  }
+
+  $('who').textContent = r.name || 'Клієнт';
+  $('meta').textContent = [`+${r.phone}`, r.place, r.code].filter(Boolean).join(' · ');
+  if(r.desc){ $('desc').textContent = r.desc; $('said').hidden = false; }
+  TEMPLATES.forEach(([label], i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    b.onclick = () => choose(i);
+    $('tabs').appendChild(b);
+  });
+  $('viber').href = `viber://chat?number=%2B${r.phone}`;
+  $('call').href = `tel:+${r.phone}`;
+  $('text').addEventListener('input', links);
+  $('viber').addEventListener('click', () => {
+    $('hint').textContent = copyNow() ? 'Текст скопійовано. Вставте його в чат Viber.' : 'Не вдалося скопіювати. Виділіть текст і скопіюйте вручну.';
+  });
+  $('copy').addEventListener('click', async () => {
+    let ok = copyNow();
+    if(!ok){ try{ await navigator.clipboard.writeText($('text').value.trim()); ok = true; }catch(e){} }
+    $('hint').textContent = ok ? 'Текст скопійовано.' : 'Не вдалося скопіювати. Виділіть текст і скопіюйте вручну.';
+  });
+
+  choose(0);
+  $('app').hidden = false;
+})();
+</script>
+</body>
+</html>
