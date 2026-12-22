@@ -15,8 +15,11 @@ h1{font-size:1.2rem;letter-spacing:-.4px;line-height:1.15}
 .seg span{font-size:.78rem;font-weight:600;padding:6px 9px;border-radius:8px;color:var(--ts);cursor:pointer;white-space:nowrap}.seg .on{background:#fff;color:var(--p);box-shadow:0 1px 4px rgba(0,0,0,.08)}
 .box{padding:10px 14px;margin-top:8px;border-radius:18px}
 .box .ttl{margin:0 0 3px;font-size:.68rem}.box .ttl.next{margin-top:8px}
-.head{display:flex;align-items:center;gap:10px;margin-bottom:5px}.head .n{font-size:2.2rem;font-weight:900;line-height:1;color:var(--p);letter-spacing:-1px}
-.head .l{font-size:.92rem;font-weight:700;line-height:1.2}.head .src{font-size:.76rem;color:var(--ts);line-height:1.3;margin-top:1px}
+.fold{display:flex;align-items:center;gap:10px;width:calc(100% + 28px);margin:-10px -14px;padding:10px 14px;min-height:44px;text-align:left;color:inherit}
+.fold::after{content:"";flex:none;width:8px;height:8px;margin:0 3px 0 auto;border:solid var(--tm);border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);transition:transform .2s}.fold[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
+.fold+div{margin-top:8px}
+.fold .n{font-size:2.2rem;font-weight:900;line-height:1;color:var(--p);letter-spacing:-1px}
+.fold .l,.fold .src{display:block}.fold .l{font-size:.92rem;font-weight:700;line-height:1.2}.fold .src{font-size:.76rem;color:var(--ts);line-height:1.3;margin-top:1px}
 .row{display:flex;align-items:center;gap:8px;height:24px;font-size:.85rem}
 .row .t{flex:0 0 64%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row .v{flex:0 0 2.4em;text-align:right;font-weight:800}
 .bar{flex:1;height:6px;border-radius:6px;background:var(--bgs);overflow:hidden}.bar i{display:block;height:100%;border-radius:6px;background:var(--p)}
@@ -32,8 +35,8 @@ h1{font-size:1.2rem;letter-spacing:-.4px;line-height:1.15}
 </style></head><body><div class="page" id="page">
 <div class="top"><h1 id="title">У цифрах</h1><div class="seg" id="seg"><span data-p="week">Тиждень</span><span data-p="month" class="on">Місяць</span><span data-p="all">Увесь час</span></div></div>
 <div id="body" class="load">
-<div class="g box" id="leads" hidden></div>
-<div class="g box" id="fun"><div class="ttl">Кошториси</div><div id="rows"></div></div>
+<div class="g box" id="leads" hidden><button type="button" class="fold" data-fold="leads"><span class="n" id="leadsN"></span><span><span class="l" id="leadsL"></span><span class="src" id="leadsSrc"></span></span></button><div id="leadsBody"></div></div>
+<div class="g box" id="fun"><button type="button" class="fold" data-fold="fun"><span><span class="l">Кошториси</span><span class="src" id="funSrc"></span></span></button><div id="funBody"></div></div>
 <div class="grid">
 <div class="g c"><div class="n" id="passCreated">—</div><div class="l">Паспортів створено</div></div>
 <div class="g c"><div class="n" id="passOpened">—</div><div class="l">разів відкрили Паспорт</div></div>
@@ -42,7 +45,7 @@ h1{font-size:1.2rem;letter-spacing:-.4px;line-height:1.15}
 </div>
 <div class="g msg" id="msg" hidden></div>
 <p class="ft" id="ft">sa-master.pro</p>
-<div class="tools"><button type="button" id="leadsBtn" hidden>Сховати «Заявки»</button><button type="button" id="funBtn">Сховати «Кошториси»</button><button type="button" id="keyBtn">Ключ</button></div>
+<div class="tools"><button type="button" id="keyBtn">Ключ</button></div>
 </div>
 <script>
 const API = /\.pages\.dev$/.test(location.hostname) ? "https://sa-master-api-preview.c6hht469s9.workers.dev" : "https://sa-master-api.c6hht469s9.workers.dev";
@@ -53,10 +56,16 @@ const fmt = n => (n === null || n === undefined) ? "—" : Number(n).toLocaleStr
 let KEY = decodeURIComponent(location.hash.slice(1)) || localStorage.getItem("sa_stats_key") || "";
 if(location.hash.length > 1){ localStorage.setItem("sa_stats_key", KEY); history.replaceState(null, "", location.pathname); }
 let PERIOD = localStorage.getItem("sa_stats_period") || "month";
-if(localStorage.getItem("sa_stats_hidefun") === "1") $("fun").hidden = true;
-function setFunBtn(){ $("funBtn").textContent = $("fun").hidden ? "Показати «Кошториси»" : "Сховати «Кошториси»"; }
-setFunBtn();
-$("funBtn").onclick = () => { $("fun").hidden = !$("fun").hidden; localStorage.setItem("sa_stats_hidefun", $("fun").hidden ? "1" : "0"); setFunBtn(); };
+/* Блоки згортаються натисканням на заголовок, стан запам'ятовується на цьому телефоні */
+function setFold(name, closed){
+  $(name + "Body").hidden = closed;
+  document.querySelector(`[data-fold=${name}]`).setAttribute("aria-expanded", String(!closed));
+}
+document.querySelectorAll("[data-fold]").forEach(btn => {
+  const name = btn.dataset.fold, key = "sa_stats_hide" + name;
+  setFold(name, localStorage.getItem(key) === "1");
+  btn.onclick = () => { const closed = !$(name + "Body").hidden; localStorage.setItem(key, closed ? "1" : "0"); setFold(name, closed); };
+});
 $("keyBtn").onclick = () => askKey("");
 $("seg").onclick = e => { const p = e.target.dataset && e.target.dataset.p; if(!p) return; PERIOD = p; localStorage.setItem("sa_stats_period", p); load(); };
 /* Блок «Заявки»: дані d.leads (sa-master-api/stats.js, leadStats) */
@@ -64,20 +73,19 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", "
 const plural = (n, one, few, many) => n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? few : many;
 const duration = m => m < 60 ? `${Math.max(1, m)} хв` : m < 2880 ? `${Math.round(m / 60)} год` : `${Math.round(m / 1440)} дн`;
 const bars = (rows, max) => rows.map(([t, n, warn]) => `<div class="row${warn && n ? " warn" : ""}"><span class="t">${esc(t)}</span><span class="bar"><i style="width:${n ? Math.max(3, Math.min(100, n / Math.max(1, max) * 100)) : 0}%"></i></span><span class="v">${fmt(n)}</span></div>`).join("");
-let LEADS = null, HIDE_LEADS = localStorage.getItem("sa_stats_hideleads") === "1";
-function showLeads(){
-  $("leadsBtn").hidden = !LEADS; $("leadsBtn").textContent = HIDE_LEADS ? "Показати «Заявки»" : "Сховати «Заявки»";
-  $("leads").hidden = !LEADS || HIDE_LEADS;
-  if(!LEADS) return;
-  const l = LEADS, s = l.states;
+function showLeads(l){
+  $("leads").hidden = !l;
+  if(!l) return;
+  const s = l.states;
   const src = [["сайт", l.sources.site], ["бот", l.sources.bot], ["Паспорт", l.sources.passport], ["учасники", l.sources.team]].filter(x => x[1]).map(([t, n]) => `${t} ${fmt(n)}`).join(" · ");
   const note = [l.urgent ? `Термінових: ${fmt(l.urgent)}.` : "", l.takenMinutes !== null ? `Виконавець зазвичай за ${duration(l.takenMinutes)}.` : "", l.siteMissing ? "Заявки з сайту зараз не завантажилися, тут лише заявки з бота." : ""].filter(Boolean).join(" ");
-  $("leads").innerHTML = `<div class="head"><div class="n">${fmt(l.total)}</div><div><div class="l">${plural(l.total, "заявка", "заявки", "заявок")}</div>${src ? `<div class="src">${src}</div>` : ""}</div></div>`
-    + (l.total ? bars([["Чекають рішення", s.decide, 1], ["Ніхто не взяв", s.free, 1], ["У роботі", s.work], ["Завершено", s.done], ["Відмова, неактуально", s.lost]], l.total) : "")
+  $("leadsN").textContent = fmt(l.total);
+  $("leadsL").textContent = plural(l.total, "заявка", "заявки", "заявок");
+  $("leadsSrc").textContent = src;
+  $("leadsBody").innerHTML = (l.total ? bars([["Чекають рішення", s.decide, 1], ["Ніхто не взяв", s.free, 1], ["У роботі", s.work], ["Завершено", s.done], ["Відмова, неактуально", s.lost]], l.total) : "")
     + (l.works.length ? `<div class="ttl next">Що просять найчастіше</div>${bars(l.works.slice(0, 3).map(w => [w.name, w.n]), l.total)}` : "")
     + (note ? `<div class="note">${note}</div>` : "");
 }
-$("leadsBtn").onclick = () => { HIDE_LEADS = !HIDE_LEADS; localStorage.setItem("sa_stats_hideleads", HIDE_LEADS ? "1" : "0"); showLeads(); };
 function title(){
   if(PERIOD === "week") return "За 7 днів";
   if(PERIOD === "all") return "Увесь час";
@@ -102,9 +110,10 @@ async function load(){
     if(!r.ok) throw new Error((d.error || "Не вдалося завантажити статистику.") + (d.detail ? ` (${d.detail})` : ""));
     $("msg").hidden = true; $("body").hidden = false; $("body").classList.remove("load");
     for(const k of ["passCreated","passOpened","masters"]) $(k).textContent = fmt(d[k]);
-    LEADS = d.leads || null; showLeads();
+    showLeads(d.leads);
     const f = d.funnel || {};
-    $("rows").innerHTML = bars([["Відвідали сайт", f.visits], ["Склали кошторис", f.estimates], ["Надіслали посиланням", f.sentLink], ["Клієнт погодив", f.approved]], f.visits || 0);
+    $("funSrc").textContent = `надіслано ${fmt(f.sentLink)} · погоджено ${fmt(f.approved)}`;
+    $("funBody").innerHTML = bars([["Відвідали сайт", f.visits], ["Склали кошторис", f.estimates], ["Надіслали посиланням", f.sentLink], ["Клієнт погодив", f.approved]], f.visits || 0);
     $("ft").textContent = `Оновлено ${new Date(d.updatedAt).toLocaleString("uk-UA", { day:"numeric", month:"long", hour:"2-digit", minute:"2-digit" })}`;
   }catch(e){ $("body").hidden = true; $("msg").hidden = false; $("msg").textContent = e.message; }
 }
