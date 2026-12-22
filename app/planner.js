@@ -974,6 +974,8 @@ function drawPlan(k, exp){
     out += `<rect x="${-L / 2}" y="${-w / 2}" width="${L}" height="${w}" rx="${w / 2}" fill="none" stroke="#FF9500" stroke-width="${Math.max(2 * s, 8)}" transform="translate(${sl.x} ${sl.y}) rotate(${sl.ang * 180 / Math.PI})"/>`;
   }
   out += heightCallouts(k);
+  if(!exp && S.guides && S.guides.length){ const bb = planBounds(); for(const gd of S.guides) out += gd.x != null ? `<path d="M${gd.x} ${bb.y}V${bb.y + bb.h}" stroke="#AF52DE" stroke-width="${1.4 / k}" stroke-dasharray="${8 / k} ${6 / k}" pointer-events="none"/>` : `<path d="M${bb.x} ${gd.y}H${bb.x + bb.w}" stroke="#AF52DE" stroke-width="${1.4 / k}" stroke-dasharray="${8 / k} ${6 / k}" pointer-events="none"/>`; }
+  { const so2 = !exp && selObj(); if(so2 && S.sel.kind === "fix" && hasRooms()){ out += `<g pointer-events="none">${fixWallDims(so2, k)}<path d="M${so2.x - 60} ${so2.y}H${so2.x + 60}M${so2.x} ${so2.y - 60}V${so2.y + 60}" stroke="#AF52DE" stroke-width="${1.2 / k}"/></g>`; } }
   const so = !exp && selObj();
   if(so && S.sel.kind === "fix" && !hasRooms()){
     const bb = fixBox(so), l = so.x - bb.w / 2, tp = so.y - bb.h / 2;
@@ -1408,13 +1410,47 @@ function setDiam(d){ S.diam = d; ui(); }
 function toggle45(){ S.angle45 = !S.angle45; ui(); }
 function isoRotate(){ S.isoRot = (S.isoRot + 1) % 4; ui(); }
 function viewCenter(){ const r = svg.getBoundingClientRect(); return toWorld(r.left + r.width / 2, r.top + r.height / 2); }
-function placeFix(f, x, y){
+function placeFix(f, x, y, exact){
   const b = fixBox(f), F = proj.floor, cb = contentBox();
   const free = !F.showRoom && !hasRooms();
   const X0 = hasRooms() ? cb.x0 : 0, Y0 = hasRooms() ? cb.y0 : 0;
   const W = free ? Math.max(F.width, 20000) : hasRooms() ? cb.x1 : F.width, D = free ? Math.max(F.depth, 20000) : hasRooms() ? cb.y1 : F.depth;
-  f.x = Math.max(X0 + b.w / 2, Math.min(W - b.w / 2, snap(x - b.w / 2) + b.w / 2));
-  f.y = Math.max(Y0 + b.h / 2, Math.min(D - b.h / 2, snap(y - b.h / 2) + b.h / 2));
+  /* центр приладу — на сітку (щоб осі приладів збігались), або точно, якщо вже вирівняно */
+  f.x = Math.max(X0 + b.w / 2, Math.min(W - b.w / 2, exact ? Math.round(x) : snap(x)));
+  f.y = Math.max(Y0 + b.h / 2, Math.min(D - b.h / 2, exact ? Math.round(y) : snap(y)));
+}
+/* Розумна прив'язка під час перетягування: осі інших приладів, впритул до стін, інакше — центр на сітку */
+function wallLines(){
+  const xs = [], ys = [];
+  if(hasRooms()) rooms().forEach(r => r.points.forEach((p, i) => { const q = r.points[(i + 1) % r.points.length]; if(Math.abs(p.x - q.x) < 1) xs.push(p.x); if(Math.abs(p.y - q.y) < 1) ys.push(p.y); }));
+  else if(proj.floor.showRoom){ xs.push(0, proj.floor.width); ys.push(0, proj.floor.depth); }
+  return { xs, ys };
+}
+function smartPlace(f, x, y){
+  const tol = 14 / getView().k, b = fixBox(f), wl = wallLines(), others = proj.floor.fixtures.filter(o => o !== f);
+  const pick = (v, cands) => { let best = null; for(const c of cands){ const d = Math.abs(c.v - v); if(d <= tol && (!best || d < best.d)) best = { ...c, d }; } return best; };
+  const cx = [...others.map(o => ({ v:o.x, guide:true })), ...wl.xs.flatMap(w => [{ v:w + b.w / 2 }, { v:w - b.w / 2 }])];
+  const cy = [...others.map(o => ({ v:o.y, guide:true })), ...wl.ys.flatMap(w => [{ v:w + b.h / 2 }, { v:w - b.h / 2 }])];
+  const px = pick(x, cx), py = pick(y, cy);
+  S.guides = [];
+  if(px && px.guide) S.guides.push({ x:px.v }); if(py && py.guide) S.guides.push({ y:py.v });
+  const nx = px ? px.v : snap(x), ny = py ? py.v : snap(y);
+  placeFix(f, nx, ny, true);
+}
+/* Розміри від стін до центру вибраного приладу */
+function fixWallDims(f, k){
+  const edges = [];
+  if(hasRooms()) rooms().forEach(r => r.points.forEach((p, i) => edges.push([p, r.points[(i + 1) % r.points.length]])));
+  else if(proj.floor.showRoom){ const F = proj.floor, c = [{ x:0, y:0 }, { x:F.width, y:0 }, { x:F.width, y:F.depth }, { x:0, y:F.depth }]; c.forEach((p, i) => edges.push([p, c[(i + 1) % 4]])); }
+  let L = null, T = null;
+  for(const [p, q] of edges){
+    if(Math.abs(p.x - q.x) < 1 && f.y >= Math.min(p.y, q.y) && f.y <= Math.max(p.y, q.y) && p.x < f.x && (!L || p.x > L)) L = p.x;
+    if(Math.abs(p.y - q.y) < 1 && f.x >= Math.min(p.x, q.x) && f.x <= Math.max(p.x, q.x) && p.y < f.y && (!T || p.y > T)) T = p.y;
+  }
+  let o = "";
+  if(L != null && f.x - L > 20) o += dim(L, f.y, f.x, f.y, `${Math.round(f.x - L)}`, k, { color:"#AF52DE" });
+  if(T != null && f.y - T > 20) o += dim(f.x, T, f.x, f.y, `${Math.round(f.y - T)}`, k, { color:"#AF52DE" });
+  return o;
 }
 function addFix(type){
   commit();
@@ -1613,6 +1649,11 @@ function constrain(w){
   if(S.angle45 && m > 22.5 && m < 67.5){ const d = snap((Math.abs(dx) + Math.abs(dy)) / 2); p = { x:a.x + Math.sign(dx) * d, y:a.y + Math.sign(dy) * d }; }
   else if(Math.abs(dx) >= Math.abs(dy)) p = { x:snap(dx) + a.x, y:a.y };
   else p = { x:a.x, y:snap(dy) + a.y };
+  /* вільна координата прямого відрізка — на вісь приладу, якщо поруч (траса рівно по центру змішувача) */
+  if(S.tool === "pipe" && (Math.abs(p.y - a.y) < 1 || Math.abs(p.x - a.x) < 1)){
+    const hor = Math.abs(p.y - a.y) < 1, t2 = 12 / getView().k;
+    for(const fx of proj.floor.fixtures){ const c = hor ? fx.x : fx.y, v = hor ? p.x : p.y; if(Math.abs(c - v) <= t2){ if(hor) p.x = c; else p.y = c; break; } }
+  }
   const t = nearTarget(p, Math.min(tol, Math.hypot(p.x - a.x, p.y - a.y) * 0.6), a);   /* не «відскакує» назад у попередню точку */
   if(t && (Math.abs(t.x - a.x) < 1 || Math.abs(t.y - a.y) < 1 || (S.angle45 && Math.abs(Math.abs(t.x - a.x) - Math.abs(t.y - a.y)) < 1))) p = { x:t.x, y:t.y };
   return p;
@@ -1778,7 +1819,14 @@ svg.addEventListener("pointermove", e => {
     draw(); return;
   }
   if(g.mode === "seg" || g.mode === "wall"){
-    const w = toWorld(e.clientX, e.clientY), dist = snap((w.x - g.w0.x) * g.n.x + (w.y - g.w0.y) * g.n.y);
+    const w = toWorld(e.clientX, e.clientY);
+    let dist = snap((w.x - g.w0.x) * g.n.x + (w.y - g.w0.y) * g.n.y);
+    if(g.mode === "seg"){
+      /* вісь пари — точно по центру приладу, якщо поруч */
+      const lead0 = JSON.parse(g.snap).find(x => x.id === g.pid), B0 = lead0 && pipeBase(lead0), A0 = B0 && B0[g.seg - 1];
+      if(A0){ const raw = (w.x - g.w0.x) * g.n.x + (w.y - g.w0.y) * g.n.y, c0 = A0.x * g.n.x + A0.y * g.n.y, tol = 14 / getView().k;
+        let bd = tol + 1; for(const fx of proj.floor.fixtures){ const c = fx.x * g.n.x + fx.y * g.n.y, d = Math.abs(c - (c0 + raw)); if(d < bd){ bd = d; dist = Math.round(c - c0); } } }
+    }
     if(dist === g.last) return;
     if(!g.committed){ commit(); g.committed = true; }
     g.last = dist;
@@ -1795,7 +1843,7 @@ svg.addEventListener("pointermove", e => {
   if(g.mode === "drag"){
     if(!g.committed){ commit(); g.committed = true; }
     const w = toWorld(e.clientX, e.clientY), ddx = w.x - g.w0.x, ddy = w.y - g.w0.y;
-    if(S.tab === "plan") placeFix(g.obj, g.start.x + ddx, g.start.y + ddy);
+    if(S.tab === "plan") smartPlace(g.obj, g.start.x + ddx, g.start.y + ddy);
     else{ const W = curWall(); g.obj.x = Math.max(0, Math.min(W.length, snap(g.start.x + ddx))); g.obj.h = Math.max(0, Math.min(W.height, snap(g.start.h - ddy))); }
     draw(); return;
   }
@@ -1813,7 +1861,7 @@ function endPtr(e){
   if(gg.mode === "swipe"){ svg.style.transform = ""; const dx = e.clientX - gg.x0; if(Math.abs(dx) > 50 && e.type !== "pointercancel") setWall(S.wall + (dx < 0 ? 1 : -1)); return; }
   if(gg.mode === "pipe"){ pipeTap(toWorld(e.clientX, e.clientY)); return; }
   if(gg.mode === "calib"){ if(!gg.moved) calibTap(toWorld(e.clientX, e.clientY)); return; }
-  if(gg.mode === "drag" || gg.mode === "door"){ if(gg.committed) save(); ui(); return; }
+  if(gg.mode === "drag" || gg.mode === "door"){ S.guides = []; if(gg.committed) save(); ui(); return; }
   if(gg.mode === "seg" || gg.mode === "wall"){
     if(gg.committed){ if(gg.mode === "wall"){ const r = rooms().find(x => x.id === gg.room); if(r) r.points = cleanPts(r.points).length >= 3 ? r.points : JSON.parse(gg.snapPts); } save(); ui(); return; }
     if(!gg.moved){ S.sel = gg.hit && gg.hit.kind ? { kind:gg.hit.kind, id:gg.hit.id } : null; ui(); }
