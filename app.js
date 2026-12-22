@@ -428,7 +428,7 @@
     type:'', typeLabel:'', name:'', phone:'', location:'', address:'', timing:'',
     project:'', notes:'', workDescription:'', projectFile:null, photoFile:null,
     requestGoal:'', workScope:'', objectType:'', estimateType:'', requestDetails:{},
-    transferConsent:'', requestCode:'', uploadToken:'', fileUploaded:false, photoUploaded:false
+    transferConsent:'', requestCode:'', uploadToken:'', chatUrl:'', fileUploaded:false, photoUploaded:false
   };
 
   const TYPE_LABELS = {
@@ -653,10 +653,12 @@
     const box=document.createElement('div');box.className='chat-success-card';
     const t=document.createElement('div');t.className='chat-success-title';t.textContent='Заявку успішно відправлено';
     const p=document.createElement('div');p.className='chat-success-text';p.textContent='Ми отримали вашу заявку та зв’яжемося з вами за вказаним номером телефону.';
+    const chatUrl=String(REQUEST_STATE.chatUrl||''),viaTelegram=REQUEST_STATE.requestDetails.contact_channel==='telegram';let chat=null;
+    if(chatUrl.startsWith('https://t.me/')){chat=document.createElement('a');chat.className='chat-success-tg'+(viaTelegram?' main':'');chat.href=chatUrl;chat.target='_blank';chat.rel='noopener';chat.textContent=viaTelegram?'Отримати відповідь у Telegram':'Продовжити в Telegram';if(viaTelegram)p.textContent='Залишився один крок: відкрийте чат і натисніть «Start» або «Почати». Туди надійде відповідь, там же можна поставити запитання.';}
     const close=document.createElement('button');close.type='button';close.className='chat-success-close';close.textContent='Закрити';close.onclick=closeRequest;
-    box.append(t,p,close);body.appendChild(box);chatScroll();
+    box.append(t,p);if(chat)box.appendChild(chat);box.appendChild(close);body.appendChild(box);chatScroll();
   }
-  async function sendRequest(button){if(button.disabled)return;button.disabled=true;try{const referralToken=getReferralToken();let result=null;if(!REQUEST_STATE.requestCode){button.textContent='Надсилаємо…';const notes=[MASTER_TRANSFER_MODE&&REQUEST_STATE.workDescription?`Опис роботи: ${REQUEST_STATE.workDescription}`:'',REQUEST_STATE.notes].filter(Boolean).join('\n');const payload={name:REQUEST_STATE.name,phone:REQUEST_STATE.phone,type:REQUEST_STATE.type,typeLabel:REQUEST_STATE.typeLabel,location:REQUEST_STATE.location,timing:REQUEST_STATE.timing,project:REQUEST_STATE.project,notes,source:MASTER_TRANSFER_MODE?'SA-MASTER Jobs':'SA-MASTER.PRO',request_goal:REQUEST_STATE.requestGoal,work_scope:REQUEST_STATE.workScope,object_type:REQUEST_STATE.objectType,address:REQUEST_STATE.address,request_details:REQUEST_STATE.requestDetails,estimate_type:REQUEST_STATE.estimateType};if(referralToken)payload.ref=referralToken;result=await requestJson(`${WORKER_URL}/`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});REQUEST_STATE.requestCode=result.request.request_code;REQUEST_STATE.uploadToken=result.request.upload_token;}
+  async function sendRequest(button){if(button.disabled)return;button.disabled=true;try{const referralToken=getReferralToken();let result=null;if(!REQUEST_STATE.requestCode){button.textContent='Надсилаємо…';const notes=[MASTER_TRANSFER_MODE&&REQUEST_STATE.workDescription?`Опис роботи: ${REQUEST_STATE.workDescription}`:'',REQUEST_STATE.notes].filter(Boolean).join('\n');const payload={name:REQUEST_STATE.name,phone:REQUEST_STATE.phone,type:REQUEST_STATE.type,typeLabel:REQUEST_STATE.typeLabel,location:REQUEST_STATE.location,timing:REQUEST_STATE.timing,project:REQUEST_STATE.project,notes,source:MASTER_TRANSFER_MODE?'SA-MASTER Jobs':'SA-MASTER.PRO',request_goal:REQUEST_STATE.requestGoal,work_scope:REQUEST_STATE.workScope,object_type:REQUEST_STATE.objectType,address:REQUEST_STATE.address,request_details:REQUEST_STATE.requestDetails,estimate_type:REQUEST_STATE.estimateType};if(referralToken)payload.ref=referralToken;result=await requestJson(`${WORKER_URL}/`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});REQUEST_STATE.requestCode=result.request.request_code;REQUEST_STATE.uploadToken=result.request.upload_token;REQUEST_STATE.chatUrl=result.request.chat_url||'';}
     if(REQUEST_STATE.projectFile&&!REQUEST_STATE.fileUploaded){button.textContent='Завантажуємо файл…';await uploadRequestFile(REQUEST_STATE.projectFile,'project');REQUEST_STATE.fileUploaded=true;}
     if(REQUEST_STATE.photoFile&&!REQUEST_STATE.photoUploaded){button.textContent='Завантажуємо фото / відео…';await uploadRequestFile(REQUEST_STATE.photoFile,'photo');REQUEST_STATE.photoUploaded=true;}
     button.textContent='✓ Надіслано';button.closest('.chat-summary')?.remove();showSuccess();
