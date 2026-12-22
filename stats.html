@@ -18,14 +18,20 @@ h1{font-size:1.75rem;letter-spacing:-.5px;margin:16px 6px 4px;line-height:1.15}.
 .bar{height:8px;border-radius:6px;background:var(--bgs);margin-top:5px;overflow:hidden}.bar i{display:block;height:100%;border-radius:6px;background:var(--p)}
 .ft{text-align:center;font-size:.75rem;color:#6D6D72;margin:14px 0 6px}
 .seg span{cursor:pointer}
-.tools{margin:18px 6px 0;display:flex;gap:14px;justify-content:center;font-size:.85rem}.tools button{color:var(--p);font-weight:600}
+.tools{margin:18px 6px 0;display:flex;flex-wrap:wrap;gap:14px;justify-content:center;font-size:.85rem}.tools button{color:var(--p);font-weight:600}
 .msg{margin-top:14px;padding:16px;font-size:.92rem;line-height:1.45}.msg input{margin-top:10px}
 .load .n{opacity:.35}
+[hidden]{display:none!important}
+.leads .src{font-size:.88rem;color:var(--ts);margin-top:6px;line-height:1.4}.leads .ttl{margin:18px 0 0}
+.leads .warn .t span:last-child{color:#C93400}.leads .warn .bar i{background:#FF9500}
+@media(prefers-color-scheme:dark){.leads .warn .t span:last-child{color:#FF9F0A}}
+.leads .note{font-size:.85rem;color:var(--ts);margin-top:14px;line-height:1.4}
 </style></head><body><div class="page" id="page">
 <div class="g hero"><img src="/logo.png" alt=""><div><a href="/">SA-MASTER<span style="font-weight:500;font-size:.8rem">.pro</span></a><small>сайт · бот · et.app · Паспорт об'єкта</small></div></div>
 <div class="seg" id="seg"><span data-p="week">Тиждень</span><span data-p="month" class="on">Місяць</span><span data-p="all">Увесь час</span></div>
 <h1 id="title">У цифрах</h1><p class="lead">Як майстри й клієнти користуються SA-MASTER</p>
 <div id="body" class="load">
+<div class="g big leads" id="leads" hidden></div>
 <div class="g big"><div class="n" id="approved">—</div><div class="l">кошторисів клієнти погодили з телефону</div><div class="d" id="week" hidden></div></div>
 <div class="grid">
 <div class="g c"><div class="n" id="sentLink">—</div><div class="l">кошторисів надіслано посиланням</div></div>
@@ -37,7 +43,7 @@ h1{font-size:1.75rem;letter-spacing:-.5px;margin:16px 6px 4px;line-height:1.15}.
 </div>
 <div class="g msg" id="msg" hidden></div>
 <p class="ft" id="ft">sa-master.pro</p>
-<div class="tools"><button type="button" id="funBtn">Сховати «Шлях до погодження»</button><button type="button" id="keyBtn">Змінити ключ</button></div>
+<div class="tools"><button type="button" id="leadsBtn" hidden>Сховати «Заявки»</button><button type="button" id="funBtn">Сховати «Шлях до погодження»</button><button type="button" id="keyBtn">Змінити ключ</button></div>
 </div>
 <script>
 const API = /\.pages\.dev$/.test(location.hostname) ? "https://sa-master-api-preview.c6hht469s9.workers.dev" : "https://sa-master-api.c6hht469s9.workers.dev";
@@ -54,6 +60,24 @@ setFunBtn();
 $("funBtn").onclick = () => { $("fun").hidden = !$("fun").hidden; localStorage.setItem("sa_stats_hidefun", $("fun").hidden ? "1" : "0"); setFunBtn(); };
 $("keyBtn").onclick = () => askKey("");
 $("seg").onclick = e => { const p = e.target.dataset && e.target.dataset.p; if(!p) return; PERIOD = p; localStorage.setItem("sa_stats_period", p); load(); };
+/* Блок «Заявки»: дані d.leads (sa-master-api/stats.js, leadStats) */
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+const plural = (n, one, few, many) => n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? few : many;
+const duration = m => m < 60 ? `${Math.max(1, m)} хв` : m < 2880 ? `${Math.round(m / 60)} год` : `${Math.round(m / 1440)} дн`;
+let LEADS = null, HIDE_LEADS = localStorage.getItem("sa_stats_hideleads") === "1";
+function showLeads(){
+  $("leadsBtn").hidden = !LEADS; $("leadsBtn").textContent = HIDE_LEADS ? "Показати «Заявки»" : "Сховати «Заявки»";
+  $("leads").hidden = !LEADS || HIDE_LEADS;
+  if(!LEADS) return;
+  const l = LEADS, s = l.states, bars = (rows, max) => rows.map(([t, n, warn]) => `<div class="row${warn && n ? " warn" : ""}"><div class="t"><span>${esc(t)}</span><span>${fmt(n)}</span></div><div class="bar"><i style="width:${n ? Math.max(3, n / Math.max(1, max) * 100) : 0}%"></i></div></div>`).join("");
+  const src = [["із сайту", l.sources.site], ["у боті", l.sources.bot], ["через Паспорт", l.sources.passport], ["від учасників", l.sources.team]].filter(x => x[1]).map(([t, n]) => `${t} ${fmt(n)}`).join(" · ");
+  const note = [l.urgent ? `Термінових: ${fmt(l.urgent)}.` : "", l.takenMinutes !== null ? `Виконавця зазвичай знаходимо за ${duration(l.takenMinutes)}.` : "", l.siteMissing ? "Заявки з сайту зараз не завантажилися, тут лише заявки з бота." : ""].filter(Boolean).join(" ");
+  $("leads").innerHTML = `<div class="n">${fmt(l.total)}</div><div class="l">${plural(l.total, "заявка", "заявки", "заявок")} за цей період</div>${src ? `<div class="src">${src}</div>` : ""}`
+    + (l.total ? `<div class="ttl">Що з ними зараз</div>${bars([["Чекають вашого рішення", s.decide, 1], ["Ще ніхто не взяв", s.free, 1], ["У роботі", s.work], ["Завершено", s.done], ["Відмова або неактуально", s.lost]], l.total)}` : "")
+    + (l.works.length ? `<div class="ttl">Що просять найчастіше</div>${bars(l.works.map(w => [w.name, w.n]), l.total)}` : "")
+    + (note ? `<div class="note">${note}</div>` : "");
+}
+$("leadsBtn").onclick = () => { HIDE_LEADS = !HIDE_LEADS; localStorage.setItem("sa_stats_hideleads", HIDE_LEADS ? "1" : "0"); showLeads(); };
 function title(d){
   if(PERIOD === "week") return "Останні 7 днів у цифрах";
   if(PERIOD === "all") return "SA-MASTER у цифрах";
@@ -79,6 +103,7 @@ async function load(){
     $("msg").hidden = true; $("body").hidden = false; $("body").classList.remove("load");
     for(const k of ["approved","sentLink","passCreated","passOpened","masters"]) $(k).textContent = fmt(d[k]);
     $("week").hidden = !(PERIOD !== "week" && d.approvedWeek > 0); $("week").textContent = `+${fmt(d.approvedWeek)} за тиждень`;
+    LEADS = d.leads || null; showLeads();
     const f = d.funnel || {}, max = Math.max(1, f.visits || 0);
     $("rows").innerHTML = [["Відвідали сайт", f.visits], ["Склали кошторис", f.estimates], ["Надіслали посиланням", f.sentLink], ["Клієнт погодив", f.approved]]
       .map(([t, n]) => `<div class="row"><div class="t"><span>${t}</span><span>${fmt(n)}</span></div><div class="bar"><i style="width:${Math.max(1.5, Math.min(100, (n || 0) / max * 100))}%"></i></div></div>`).join("");
