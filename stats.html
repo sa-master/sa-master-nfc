@@ -26,8 +26,8 @@ h1{font-size:1.2rem;letter-spacing:-.4px;line-height:1.15}
 .warn .v{color:#C93400}.warn .bar i{background:#FF9500}
 @media(prefers-color-scheme:dark){.warn .v{color:#FF9F0A}.seg .on{background:#3A3A3C;color:#fff}}
 .note{font-size:.76rem;color:var(--ts);margin-top:5px;line-height:1.3}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
-.c{padding:9px 10px;border-radius:16px}.c .n{font-size:1.4rem;font-weight:800;line-height:1;letter-spacing:-.5px}.c .l{font-size:.7rem;margin-top:4px;color:var(--ts);line-height:1.2}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.c{padding:9px 8px;border-radius:16px}.c .n{font-size:1.4rem;font-weight:800;line-height:1;letter-spacing:-.5px}.c .l{font-size:.7rem;margin-top:4px;color:var(--ts);line-height:1.2}
 .ft{text-align:center;font-size:.7rem;color:var(--tm);margin:7px 0 0}
 .tools{margin:0 4px;display:flex;gap:4px 14px;justify-content:center;flex-wrap:wrap;font-size:.76rem}.tools button{color:var(--p);font-weight:600;padding:6px 2px}
 .msg{margin-top:10px;padding:16px;font-size:.92rem;line-height:1.45}.msg input{margin-top:10px}
@@ -38,9 +38,10 @@ h1{font-size:1.2rem;letter-spacing:-.4px;line-height:1.15}
 <div class="g box" id="leads" hidden><button type="button" class="fold" data-fold="leads"><span class="n" id="leadsN"></span><span><span class="l" id="leadsL"></span><span class="src" id="leadsSrc"></span></span></button><div id="leadsBody"></div></div>
 <div class="g box" id="fun"><button type="button" class="fold" data-fold="fun"><span><span class="l">Кошториси</span><span class="src" id="funSrc"></span></span></button><div id="funBody"></div></div>
 <div class="grid">
+<div class="g c"><div class="n" id="visits">—</div><div class="l">відвідувань сайту</div></div>
 <div class="g c"><div class="n" id="passCreated">—</div><div class="l">Паспортів створено</div></div>
-<div class="g c"><div class="n" id="passOpened">—</div><div class="l">разів відкрили Паспорт</div></div>
-<div class="g c"><div class="n" id="masters">—</div><div class="l">майстрів у спільноті</div></div>
+<div class="g c"><div class="n" id="passOpened">—</div><div class="l">відкриттів Паспорта</div></div>
+<div class="g c"><div class="n" id="masters">—</div><div class="l">майстрів у боті</div></div>
 </div>
 </div>
 <div class="g msg" id="msg" hidden></div>
@@ -113,7 +114,8 @@ async function load(){
     showLeads(d.leads);
     const f = d.funnel || {};
     $("funSrc").textContent = `надіслано ${fmt(f.sentLink)} · погоджено ${fmt(f.approved)}`;
-    $("funBody").innerHTML = bars([["Відвідали сайт", f.visits], ["Склали кошторис", f.estimates], ["Надіслали посиланням", f.sentLink], ["Клієнт погодив", f.approved]], f.visits || 0);
+    $("funBody").innerHTML = bars([["Склали кошторис", f.estimates], ["Надіслали посиланням", f.sentLink], ["Клієнт погодив", f.approved]], Math.max(f.estimates || 0, f.sentLink || 0, f.approved || 0));
+    $("visits").textContent = fmt(f.visits);   /* сума відвідувань сторінок, не унікальні люди */
     $("ft").textContent = `Оновлено ${new Date(d.updatedAt).toLocaleString("uk-UA", { day:"numeric", month:"long", hour:"2-digit", minute:"2-digit" })}`;
   }catch(e){ $("body").hidden = true; $("msg").hidden = false; $("msg").textContent = e.message; }
 }
