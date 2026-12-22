@@ -165,6 +165,23 @@ function pipeGeometry(pipe){
   }
   return { segments, length:Math.round(length), bends };
 }
+/* Прибрати короткі «гачки» на кінцях траси, що лежать у межах одного приладу (лишились від зсуву) */
+function trimEndJogs(){
+  const done = new Set();
+  for(const p of proj.floor.pipes){
+    const grp = groupOf(p), key = p.group || p.id; if(done.has(key)) continue; done.add(key);
+    const base = pipeBase(p).map(q => ({ ...q })); let changed = false;
+    const jog = (a, b) => Math.hypot(b.x - a.x, b.y - a.y) <= PAIR * 1.6 && fixtureAt(a) && fixtureAt(a) === fixtureAt(b);
+    while(base.length > 2 && jog(base[base.length - 2], base[base.length - 1])){ base.pop(); changed = true; }
+    while(base.length > 2 && jog(base[1], base[0])){ base.shift(); changed = true; }
+    if(!changed) continue;
+    for(const q of grp){
+      if(q.group){ q.axis = base; q.points = offsetLine(base, q.side * PAIR / 2); joinEnds(q); }
+      else q.points = base.map(x => ({ ...x }));
+      Object.assign(q, pipeGeometry(q));
+    }
+  }
+}
 function computeAll(){
   for(const p of proj.floor.pipes){ Object.assign(p, pipeGeometry(p)); p.catalogKey = p.system === "sewer" ? `sewer_pipe_${p.diameter}` : `pipe_${p.diameter}`; }
   for(const f of proj.floor.fixtures) f.catalogKey = fdef(f).key;
@@ -687,8 +704,10 @@ function shiftSeg(pid, i, dist){
   const anchorS = i - 1 === 0 && grp.some(p => fixtureAt(p.points[0]) || onOther(p, p.points[0]));
   const anchorE = i === last && grp.some(p => fixtureAt(p.points[p.points.length - 1]) || onOther(p, p.points[p.points.length - 1]));
   pts[i - 1] = { x:A.x + d.x, y:A.y + d.y }; pts[i] = { x:B.x + d.x, y:B.y + d.y };
-  if(anchorS) pts.unshift({ ...A });
-  if(anchorE) pts.push({ ...B });
+  /* кінець і далі в межах того самого приладу — просто зсуваємо, без зламу */
+  const stays = (old, nw) => { const f0 = fixtureAt(old); return f0 && fixtureAt(nw) === f0; };
+  if(anchorS && !stays(A, pts[0])) pts.unshift({ ...A });
+  if(anchorE && !stays(B, pts[pts.length - 1])) pts.push({ ...B });
   const np = cleanPts(pts);
   if(np.length < 2) return;
   /* відгалуження, що впиралися в цей відрізок, їдуть разом із ним */
@@ -2038,6 +2057,7 @@ window.addEventListener("message", e => {
     S.host = { projectId:String(m.projectId || ""), title:String(m.title || ""), address:String(m.address || ""), master:m.master || {}, cloud:Boolean(m.cloud) };
     proj = normalize(m.plan ? clone(m.plan) : null);
     if(!proj.title) proj.title = S.host.title;
+    trimEndJogs();
     loadBg(); S.ready = true; S.undo = []; S.redo = []; S.view = {}; ui();
   }
   if(m.type === "planner:result"){ pending = null; toast(m.text || (m.ok ? "Готово ✓" : "Не вдалося"), 3600); if(m.ok) closeModal(); }
@@ -2057,7 +2077,7 @@ fetch("planner-lib.json?v=1", { cache:"no-cache" }).then(r => r.ok ? r.json() : 
   S.lib = j && j.systems ? j : null;
   try{ mergeLib(JSON.parse(localStorage.getItem(LIB_KEY) || "null")); }catch(e){}
 });
-if(!EMBED) loadBg();
+if(!EMBED){ trimEndJogs(); loadBg(); }
 computeAll(); ui();
 if(EMBED) post({ type:"planner:ready" });
 })();
