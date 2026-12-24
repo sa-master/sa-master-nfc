@@ -242,7 +242,7 @@
       galleryCounter.textContent = `${currentSlide + 1} / ${GALLERY_SIZE}`;
     }
 
-    /* мітки розділів видно лише на слайдах із відео; мітка розділу цього відео — біла */
+    /* на слайді з відео видно лише мітку його розділу */
     if (galleryWindow) {
       const section = galleryTrack.children[currentSlide]?.dataset.section;
       galleryWindow.classList.toggle('on-video', !!section);
