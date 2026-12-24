@@ -4,7 +4,7 @@
 <link rel="icon" type="image/png" href="/logo.png">
 <link rel="stylesheet" href="/tools/shared/tools.css?v=20261121">
 <!-- Статистика для власника: sa-master.pro/stats.html#<ключ STATS_KEY>. Ключ лишається в адресі після #, на сервер сайту не йде.
-     Цифри: sa-master-api GET /stats (GoatCounter + кількість майстрів). Лічильник на цій сторінці НЕ підключено. -->
+     Цифри: sa-master-api GET /stats (GoatCounter + кількість майстрів). Список майстрів і коди: /admin/* — лише за входом адміністратора в et.app, самого ключа замало. Лічильник на цій сторінці НЕ підключено. -->
 <style>
 /* Уся сторінка вміщується на екран телефона (393×~700 видимих) без гортання */
 [hidden]{display:none!important}
@@ -31,8 +31,15 @@ h1{font-size:1.2rem;letter-spacing:-.4px;line-height:1.15}
 .now.ok{background:#E3F6E8;border-color:rgba(52,199,89,.35)}
 @media(prefers-color-scheme:dark){.now{background:#3A2A12}.now.ok{background:#17301D}.now .n{color:#FF9F0A}}
 .note{font-size:.76rem;color:var(--ts);margin-top:5px;line-height:1.3}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
-.c{padding:9px 8px;border-radius:16px}.c .n{font-size:1.4rem;font-weight:800;line-height:1;letter-spacing:-.5px}.c .l{font-size:.7rem;margin-top:4px;color:var(--ts);line-height:1.2}
+.m{border-top:1px solid rgba(120,120,128,.16)}
+.mh{display:flex;align-items:center;gap:10px;width:100%;padding:8px 0;min-height:44px;text-align:left;color:inherit}
+.mh i{flex:none;width:8px;height:8px;border-radius:50%;background:rgba(120,120,128,.35)}.m.on .mh i{background:#1F9D55}
+.mh .w{flex:1;min-width:0}.mh b{display:block;font-size:.88rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mh .s{display:block;font-size:.76rem;color:var(--ts);line-height:1.3}.mh .d{flex:none;font-size:.78rem;color:var(--ts)}.m.on .mh .d{color:inherit;font-weight:700}
+.act{padding:0 0 10px 18px;font-size:.76rem;color:var(--ts);line-height:1.35}.act .btns{display:flex;gap:8px;margin-top:8px}
+.sb{padding:8px 12px;min-height:36px;border-radius:10px;background:var(--p);color:#fff;font-size:.78rem;font-weight:700}.sb.alt{background:rgba(120,120,128,.16);color:var(--t)}
+.lnk{display:block;width:100%;padding:12px 0 4px;text-align:left;font-size:.85rem;font-weight:700;color:var(--p)}
+.inv{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:4px 0 8px;font-size:.76rem;color:var(--ts)}.inv .w2{grid-column:1/-1}.inv input{display:block;margin-top:3px;padding:8px 10px}
 .ft{text-align:center;font-size:.7rem;color:var(--tm);margin:7px 0 0}
 .tools{margin:0 4px;display:flex;gap:4px 14px;justify-content:center;flex-wrap:wrap;font-size:.76rem}.tools button{color:var(--p);font-weight:600;padding:6px 2px}
 .msg{margin-top:10px;padding:16px;font-size:.92rem;line-height:1.45}.msg input{margin-top:10px}
@@ -40,18 +47,14 @@ h1{font-size:1.2rem;letter-spacing:-.4px;line-height:1.15}
 </style></head><body><div class="page" id="page">
 <div class="top"><h1 id="title">У цифрах</h1><div class="seg" id="seg"><span data-p="week">Тиждень</span><span data-p="month" class="on">Місяць</span><span data-p="all">Увесь час</span></div></div>
 <div id="body" class="load">
-<!-- Порядок = важливість: що чекає дії → заявки → відвідування → кошториси → що просять → решта -->
+<!-- Порядок = важливість: що чекає дії → заявки → відвідування → кошториси й Паспорти → майстри → відео → що просять -->
 <a class="g box now" id="now" href="https://t.me/sa_master_pro_bot" hidden></a>
 <div class="g box" id="leads" hidden><button type="button" class="fold" data-fold="leads"><span class="n" id="leadsN"></span><span><span class="l" id="leadsL"></span><span class="src" id="leadsSrc"></span></span></button><div id="leadsBody"></div></div>
 <div class="g box one"><span class="l">Відвідувань сайту</span><span class="v2"><b class="n" id="visitsToday">—</b>сьогодні</span><span class="v2"><b class="n" id="visits">—</b><span id="visitsFor"></span></span></div>
-<div class="g box" id="fun"><button type="button" class="fold" data-fold="fun"><span><span class="l">Кошториси</span><span class="src" id="funSrc"></span></span></button><div id="funBody"></div></div>
+<div class="g box" id="fun"><button type="button" class="fold" data-fold="fun"><span><span class="l">Кошториси й Паспорти</span><span class="src" id="funSrc"></span></span></button><div id="funBody"></div></div>
+<div class="g box" id="masters"><button type="button" class="fold" data-fold="masters"><span><span class="l">Майстри в et.app</span><span class="src" id="mastersSrc"></span></span></button><div id="mastersBody"></div></div>
 <div class="g box" id="videos" hidden><button type="button" class="fold" data-fold="videos"><span><span class="l">Перегляди відео</span><span class="src" id="videosSrc"></span></span></button><div id="videosBody"></div></div>
 <div class="g box" id="works" hidden><button type="button" class="fold" data-fold="works"><span><span class="l">Що просять найчастіше</span><span class="src" id="worksSrc"></span></span></button><div id="worksBody"></div></div>
-<div class="grid">
-<div class="g c"><div class="n" id="passCreated">—</div><div class="l">Паспортів створено</div></div>
-<div class="g c"><div class="n" id="passOpened">—</div><div class="l">відкриттів Паспорта</div></div>
-<div class="g c"><div class="n" id="masters">—</div><div class="l">майстрів у боті</div></div>
-</div>
 </div>
 <div class="g msg" id="msg" hidden></div>
 <p class="ft" id="ft">sa-master.pro</p>
@@ -71,14 +74,118 @@ function setFold(name, closed){
   $(name + "Body").hidden = closed;
   document.querySelector(`[data-fold=${name}]`).setAttribute("aria-expanded", String(!closed));
 }
+/* Відкрили один блок — інші згортаються, щоб сторінка лишалася короткою */
+const FOLDS = [...document.querySelectorAll("[data-fold]")].map(b => b.dataset.fold);
 document.querySelectorAll("[data-fold]").forEach(btn => {
   const name = btn.dataset.fold, key = "sa_stats_hide" + name;
   const saved = localStorage.getItem(key);
   setFold(name, saved === null ? name !== "leads" : saved === "1");   /* спочатку розгорнуто лише «Заявки» */
-  btn.onclick = () => { const closed = !$(name + "Body").hidden; localStorage.setItem(key, closed ? "1" : "0"); setFold(name, closed); };
+  btn.onclick = () => {
+    const closed = !$(name + "Body").hidden;
+    for(const f of closed ? [name] : FOLDS){ const c = closed || f !== name; localStorage.setItem("sa_stats_hide" + f, c ? "1" : "0"); setFold(f, c); }
+    if(name === "masters" && !closed) openMasters();
+  };
 });
 $("keyBtn").onclick = () => askKey("");
 $("seg").onclick = e => { const p = e.target.dataset && e.target.dataset.p; if(!p) return; PERIOD = p; localStorage.setItem("sa_stats_period", p); load(); };
+/* ---------- Блок «Майстри в et.app» ---------- */
+let SESSION = null, USERS = null, INVITES = [], openUser = "", inviteOpen = false, mastersBusy = false;
+const DAY = 86400000;
+function readSession(){ try{ const x = JSON.parse(localStorage.getItem("sacloud_session") || "null"); return x && x.token ? x.token : null; }catch(e){ return null; } }
+async function admin(path, body){
+  const r = await fetch(`${API}/admin/${path}`, { method: body ? "POST" : "GET", headers: { "Authorization": `Bearer ${SESSION}`, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined, cache: "no-store" });
+  const d = await r.json().catch(() => ({}));
+  if(!r.ok){ const e = new Error(d.error || "Не вдалося завантажити"); e.status = r.status; throw e; }
+  return d;
+}
+function mastersHead(etapp, bot){
+  $("mastersSrc").textContent = [etapp ? `${fmt(etapp.active)} з ${fmt(etapp.total)} ${plural(etapp.active, "активний", "активні", "активних")} за тиждень` : "", bot === null || bot === undefined ? "" : `у боті ${fmt(bot)}`].filter(Boolean).join(" · ");
+}
+const kyivDate = t => new Date(t).toLocaleDateString("sv-SE", { timeZone: "Europe/Kyiv" });
+function ago(iso){
+  if(!iso) return "—";
+  const d = Math.round((Date.parse(kyivDate(Date.now())) - Date.parse(kyivDate(iso))) / DAY);
+  if(d <= 0) return "сьогодні";
+  if(d === 1) return "вчора";
+  if(d < 31) return `${d} ${plural(d, "день", "дні", "днів")} тому`;
+  const m = Math.floor(d / 30.4); return m < 2 ? "місяць тому" : `${m} міс. тому`;
+}
+const dayMonth = iso => new Date(iso).toLocaleDateString("uk-UA", { day: "numeric", month: "long", year: "numeric" }).replace(" р.", "");
+function userLine(u){
+  const q = u.quotes ? `${fmt(u.quotes)} ${plural(u.quotes, "кошторис", "кошториси", "кошторисів")}` : "без кошторисів";
+  if(u.objects === null) return u.objectsStale ? `рахую об’єкти… · ${q}` : q;
+  if(!u.objects && !u.quotes) return "ще без об’єктів";
+  return `${fmt(u.objects)} ${plural(u.objects, "об’єкт", "об’єкти", "об’єктів")} · ${q}`;
+}
+const inviteText = inv => `Привіт! Даю тобі доступ до калькулятора et.app — кошториси, закупівля і гроші по об’єктах.\n\nВідкрий посилання на телефоні й увійди:\nhttps://sa-master.pro/app/#invite=${encodeURIComponent(inv.code)}\n\nКод запрошення: ${inv.code} (діє ${inv.days} дн.)\nПорада: «Поділитися» → «На екран „Додому“» — відкриватиметься як застосунок.`;
+function renderMasters(err){
+  if(!SESSION || (err && err.status === 403)){
+    $("mastersBody").innerHTML = `<div class="note">Щоб побачити список, увійдіть в et.app поштою власника, а потім оновіть цю сторінку.</div><a class="lnk" href="/app/">Увійти в et.app ›</a>`; return;
+  }
+  if(err){ $("mastersBody").innerHTML = `<div class="note">${esc(err.message)}</div><button type="button" class="lnk" data-do="reload">Спробувати ще раз</button>`; return; }
+  if(!USERS){ $("mastersBody").innerHTML = `<div class="note">Завантаження…</div>`; return; }
+  const rows = USERS.map(u => {
+    const a = u.access, forever = Date.parse(a.until) - Date.now() > 5 * 365 * DAY;
+    const access = !a.active ? "доступ зупинено" : forever ? "доступ безстроковий" : `доступ до ${dayMonth(a.until)}`;
+    return `<div class="m${u.active ? " on" : ""}"><button type="button" class="mh" data-do="open" data-id="${esc(u.id)}" aria-expanded="${openUser === u.id}"><i></i><span class="w"><b>${esc(u.email || (u.tg ? (/^\w{4,}$/.test(u.tg) && !/^\d+$/.test(u.tg) ? "@" : "") + u.tg : u.id))}</b><span class="s">${userLine(u)}</span></span><span class="d">${ago(u.lastAt)}</span></button>
+      ${openUser === u.id ? `<div class="act">З нами з ${dayMonth(u.createdAt)} · ${access}${a.invite && !["FREE", "TG-MASTER"].includes(a.invite) ? ` · код ${esc(a.invite)}` : ""}<div class="btns">${!a.active ? `<button type="button" class="sb" data-do="resume" data-id="${esc(u.id)}">Повернути доступ</button>` : `${forever ? "" : `<button type="button" class="sb" data-do="add" data-id="${esc(u.id)}">+30 днів</button>`}<button type="button" class="sb alt" data-do="stop" data-id="${esc(u.id)}">Зупинити доступ</button>`}</div></div>` : ""}</div>`;
+  }).join("") || `<div class="note">Ще ніхто не зареєструвався.</div>`;
+  const invites = inviteOpen ? `<div class="note">Зареєструватися можна й без коду. Код дає тариф EXPERT на вказану кількість днів.</div>
+    <div class="inv"><label class="w2">Кому (нотатка)<input class="formInput" id="invNote" placeholder="Напр. Олег, плиточник" autocomplete="off"></label><label>Днів<input class="formInput" id="invDays" inputmode="numeric" value="60"></label><label>Скільки людей<input class="formInput" id="invUses" inputmode="numeric" value="1"></label><button type="button" class="sb w2" data-do="invite">Створити і надіслати</button></div>
+    ${INVITES.map(v => `<div class="m"><div class="mh"><span class="w"><b>${esc(v.code)}${v.disabled ? " · вимкнено" : ""}</b><span class="s">${v.note ? esc(v.note) + " · " : ""}${v.days} дн. · використано ${v.uses || 0}${v.maxUses ? ` з ${v.maxUses}` : ""}</span></span>${v.disabled ? "" : `<button type="button" class="sb" data-do="share" data-id="${esc(v.code)}">Надіслати</button>`}<button type="button" class="sb alt" data-do="toggle" data-id="${esc(v.code)}">${v.disabled ? "Увімкнути" : "Вимкнути"}</button></div></div>`).join("")}` : "";
+  $("mastersBody").innerHTML = `${rows}<div class="m"><button type="button" class="lnk" data-do="invites" aria-expanded="${inviteOpen}">Запросити майстра з кодом ${inviteOpen ? "⌃" : "›"}</button>${invites}</div>`;
+}
+/* Перемальовуємо фоном лише тоді, коли в полях нового коду нічого не вписують */
+const softRender = () => { if(!(document.activeElement && document.activeElement.closest(".inv")) && !($("invNote") && $("invNote").value)) renderMasters(); };
+async function loadMasters(){
+  const [u, i] = await Promise.all([admin("users"), admin("invites")]);
+  USERS = u.users.filter(x => !(x.access && x.access.admin)); INVITES = i.invites;
+}
+async function openMasters(){
+  SESSION = readSession(); renderMasters();
+  if(!SESSION || mastersBusy) return;
+  mastersBusy = true;
+  try{
+    await loadMasters(); renderMasters();
+    /* Перший раз сервер розкладає давніше надіслані кошториси по майстрах, порціями */
+    if(!localStorage.getItem("sa_stats_qindex")){
+      for(let n = 0; n < 50; n++) if((await admin("quotes-index", {})).done){ localStorage.setItem("sa_stats_qindex", "1"); break; }
+      await loadMasters(); softRender();
+    }
+    for(const u of USERS.filter(x => x.objectsStale)){   /* по одному: збереження майстра буває велике */
+      try{ const n = (await admin(`users/${u.id}/objects`)).objects; if(n !== null) u.objects = n; }catch(e){}
+      u.objectsStale = false; softRender();
+    }
+  }catch(e){ renderMasters(e); }
+  mastersBusy = false;
+}
+async function shareInvite(code){
+  const inv = INVITES.find(x => x.code === code); if(!inv) return;
+  if(navigator.share){ try{ await navigator.share({ text: inviteText(inv) }); return; }catch(e){ if(e && e.name === "AbortError") return; } }
+  try{ await navigator.clipboard.writeText(inviteText(inv)); alert("Текст запрошення скопійовано"); }catch(e){ prompt("Скопіюйте текст запрошення:", inviteText(inv)); }
+}
+$("mastersBody").onclick = async e => {
+  const b = e.target.closest("[data-do]"); if(!b) return;
+  const act = b.dataset.do, id = b.dataset.id;
+  if(act === "reload") return openMasters();
+  if(act === "open"){ openUser = openUser === id ? "" : id; return renderMasters(); }
+  if(act === "invites"){ inviteOpen = !inviteOpen; return renderMasters(); }
+  if(act === "share") return shareInvite(id);
+  if(act === "stop" && !confirm("Зупинити доступ? Майстер зможе лише переглядати свої об’єкти.")) return;
+  b.disabled = true;
+  try{
+    let made = null;
+    if(act === "stop") await admin(`users/${id}`, { stop: true });
+    if(act === "add") await admin(`users/${id}`, { addDays: 30 });
+    if(act === "resume") await admin(`users/${id}`, { addDays: 3650 });
+    if(act === "toggle"){ const v = INVITES.find(x => x.code === id); await admin("invites", { ...v, update: true, disabled: !v.disabled }); }
+    if(act === "invite") made = (await admin("invites", { note: $("invNote").value.trim(), days: Number($("invDays").value) || 60, maxUses: Number($("invUses").value) || 1 })).invite;
+    const known = new Map(USERS.map(u => [u.id, u.objects]));
+    await loadMasters(); USERS.forEach(u => { if(u.objects === null && known.has(u.id)) u.objects = known.get(u.id); });
+    renderMasters();
+    if(made) shareInvite(made.code);
+  }catch(err){ b.disabled = false; alert(err.message); }
+};
 /* Блок «Заявки»: дані d.leads (sa-master-api/stats.js, leadStats) */
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
 const plural = (n, one, few, many) => n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? few : many;
@@ -121,7 +228,7 @@ async function load(){
   document.querySelectorAll("#seg span").forEach(s => s.classList.toggle("on", s.dataset.p === PERIOD));
   $("title").textContent = title();
   /* Без пароля — пробуємо вхід адміністратора в et.app (той самий сайт, сесія sacloud_session) */
-  let SESSION = null; try{ const x = JSON.parse(localStorage.getItem("sacloud_session") || "null"); SESSION = x && x.token ? x.token : null; }catch(e){}
+  SESSION = readSession();
   if(!KEY && !SESSION) return askKey("");
   $("body").classList.add("load");
   try{
@@ -130,11 +237,12 @@ async function load(){
     if(r.status === 403){ if(KEY){ localStorage.removeItem("sa_stats_key"); KEY = ""; return askKey("Ключ не підійшов."); } return askKey(""); }
     if(!r.ok) throw new Error((d.error || "Не вдалося завантажити статистику.") + (d.detail ? ` (${d.detail})` : ""));
     $("msg").hidden = true; $("body").hidden = false; $("body").classList.remove("load");
-    for(const k of ["passCreated","passOpened","masters"]) $(k).textContent = fmt(d[k]);
+    mastersHead(d.etapp, d.masters);
+    if(!$("mastersBody").hidden && !USERS) openMasters();
     showLeads(d.leads);
     const f = d.funnel || {};
     $("funSrc").textContent = `надіслано ${fmt(f.sentLink)} · погоджено ${fmt(f.approved)}`;
-    $("funBody").innerHTML = bars([["Склали кошторис", f.estimates], ["Надіслали посиланням", f.sentLink], ["Клієнт погодив", f.approved]], Math.max(f.estimates || 0, f.sentLink || 0, f.approved || 0));
+    $("funBody").innerHTML = bars([["Склали кошторис", f.estimates], ["Надіслали посиланням", f.sentLink], ["Клієнт погодив", f.approved], ["Паспортів створено", d.passCreated], ["Відкриттів Паспорта", d.passOpened]], Math.max(...[f.estimates, f.sentLink, f.approved, d.passCreated, d.passOpened].map(x => x || 0)));
     const vids = d.videos || [];   /* запуски відео на сайті, одне відео рахується раз за візит */
     $("videos").hidden = !vids.length;
     if(vids.length){
