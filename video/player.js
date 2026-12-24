@@ -2,7 +2,7 @@
    Будь-яке посилання з data-video="id" (і data-title, data-vertical) відкривається у вікні поверх сторінки.
    YouTube вантажиться лише після натискання; без JS посилання веде на YouTube. */
 (function(){
-  var css='.vpl{position:fixed;inset:0;z-index:12500;display:flex;flex-direction:column;justify-content:center;gap:16px;background:rgba(10,14,20,.94);font-family:inherit}.vpl[hidden]{display:none}'
+  var css='.vpl{position:fixed;inset:0;z-index:12500;display:flex;flex-direction:column;justify-content:center;gap:16px;background:#0A0E14;font-family:inherit}.vpl[hidden]{display:none}'
   +'.vpl-f{flex:none;width:min(60rem,100%,calc((100vh - 190px)*16/9));aspect-ratio:16/9;margin:0 auto;background:#000}.vpl-f.v{width:min(100%,calc((100vh - 190px)*9/16));aspect-ratio:9/16}.vpl-f iframe{display:block;width:100%;height:100%;border:0}'
   +'.vpl p{margin:0;color:#fff;font-weight:600;font-size:1.1rem;line-height:1.25;text-align:center;padding:0 60px}'
   +'.vpl-x{position:absolute;z-index:1;top:calc(10px + env(safe-area-inset-top));right:12px;width:44px;height:44px;border:0;border-radius:50%;background:rgba(60,64,70,.85);color:#fff;font-size:1.6rem;line-height:1;cursor:pointer}'
