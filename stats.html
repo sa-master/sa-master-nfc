@@ -45,6 +45,7 @@ h1{font-size:1.2rem;letter-spacing:-.4px;line-height:1.15}
 <div class="g box" id="leads" hidden><button type="button" class="fold" data-fold="leads"><span class="n" id="leadsN"></span><span><span class="l" id="leadsL"></span><span class="src" id="leadsSrc"></span></span></button><div id="leadsBody"></div></div>
 <div class="g box one"><span class="l">Відвідувань сайту</span><span class="v2"><b class="n" id="visitsToday">—</b>сьогодні</span><span class="v2"><b class="n" id="visits">—</b><span id="visitsFor"></span></span></div>
 <div class="g box" id="fun"><button type="button" class="fold" data-fold="fun"><span><span class="l">Кошториси</span><span class="src" id="funSrc"></span></span></button><div id="funBody"></div></div>
+<div class="g box" id="videos" hidden><button type="button" class="fold" data-fold="videos"><span><span class="l">Перегляди відео</span><span class="src" id="videosSrc"></span></span></button><div id="videosBody"></div></div>
 <div class="g box" id="works" hidden><button type="button" class="fold" data-fold="works"><span><span class="l">Що просять найчастіше</span><span class="src" id="worksSrc"></span></span></button><div id="worksBody"></div></div>
 <div class="grid">
 <div class="g c"><div class="n" id="passCreated">—</div><div class="l">Паспортів створено</div></div>
@@ -134,6 +135,12 @@ async function load(){
     const f = d.funnel || {};
     $("funSrc").textContent = `надіслано ${fmt(f.sentLink)} · погоджено ${fmt(f.approved)}`;
     $("funBody").innerHTML = bars([["Склали кошторис", f.estimates], ["Надіслали посиланням", f.sentLink], ["Клієнт погодив", f.approved]], Math.max(f.estimates || 0, f.sentLink || 0, f.approved || 0));
+    const vids = d.videos || [];   /* запуски відео на сайті, одне відео рахується раз за візит */
+    $("videos").hidden = !vids.length;
+    if(vids.length){
+      $("videosSrc").textContent = `разом ${fmt(vids.reduce((a, v) => a + v.n, 0))} · найчастіше «${vids[0].name.replace(/[«»]/g, "")}»`;
+      $("videosBody").innerHTML = bars(vids.map(v => [v.name, v.n]), vids[0].n);
+    }
     $("visitsToday").textContent = fmt(d.visitsToday);   /* день за Києвом */
     $("visitsFor").textContent = { week: "за 7 днів", month: "за місяць", all: "увесь час" }[PERIOD];
     $("visits").textContent = fmt(f.visits);   /* сума відвідувань сторінок, не унікальні люди */
