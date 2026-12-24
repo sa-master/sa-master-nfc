@@ -242,8 +242,12 @@
       galleryCounter.textContent = `${currentSlide + 1} / ${GALLERY_SIZE}`;
     }
 
-    /* мітки розділів відео видно лише на слайдах із відео */
-    if (galleryWindow) galleryWindow.classList.toggle('on-video', !!galleryTrack.children[currentSlide]?.classList.contains('gvid'));
+    /* мітки розділів видно лише на слайдах із відео; мітка розділу цього відео — біла */
+    if (galleryWindow) {
+      const section = galleryTrack.children[currentSlide]?.dataset.section;
+      galleryWindow.classList.toggle('on-video', !!section);
+      if (section) galleryWindow.querySelectorAll('.gv a').forEach(a => a.classList.toggle('act', a.hash === '#' + section));
+    }
 
     galleryDots.forEach((dot, index) => {
       const active = index === currentSlide;
