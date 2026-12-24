@@ -236,6 +236,7 @@ async function load(){
     const d = await r.json().catch(() => ({}));
     if(r.status === 403){ if(KEY){ localStorage.removeItem("sa_stats_key"); KEY = ""; return askKey("Ключ не підійшов."); } return askKey(""); }
     if(!r.ok) throw new Error((d.error || "Не вдалося завантажити статистику.") + (d.detail ? ` (${d.detail})` : ""));
+    try{ localStorage.setItem("sa_stats_own", "1"); }catch(e){}   /* цей браузер — власника: tools/shared/stats.js не рахує його перегляди */
     $("msg").hidden = true; $("body").hidden = false; $("body").classList.remove("load");
     mastersHead(d.etapp, d.masters);
     if(!$("mastersBody").hidden && !USERS) openMasters();
