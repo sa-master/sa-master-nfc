@@ -1,32 +1,85 @@
 /* Плеєр відео з YouTube: спільний для головної й /video/.
-   Будь-яке посилання з data-video="id" (і data-title, data-vertical) відкривається у вікні поверх сторінки.
+   Будь-яке посилання з data-video="id" (і data-title, data-vertical) відкривається поверх сторінки й одразу грає.
+   data-vertical — відео на весь екран, без кнопки заявки.
    YouTube вантажиться лише після натискання; без JS посилання веде на YouTube. */
 (function(){
-  var css='.vpl{position:fixed;inset:0;z-index:12500;display:flex;flex-direction:column;justify-content:center;gap:16px;background:rgba(10,14,20,.94);font-family:inherit}.vpl[hidden]{display:none}'
-  +'.vpl-f{flex:none;width:min(60rem,100%,calc((100vh - 190px)*16/9));aspect-ratio:16/9;margin:0 auto;background:#000}.vpl-f.v{width:min(100%,calc((100vh - 190px)*9/16));aspect-ratio:9/16}.vpl-f iframe{display:block;width:100%;height:100%;border:0}'
-  +'.vpl p{margin:0;color:#fff;font-weight:600;font-size:1.1rem;line-height:1.25;text-align:center;padding:0 60px}'
-  +'.vpl-x{position:absolute;z-index:1;top:calc(10px + env(safe-area-inset-top));right:12px;width:44px;height:44px;border:0;border-radius:50%;background:rgba(60,64,70,.85);color:#fff;font-size:1.6rem;line-height:1;cursor:pointer}'
+  var HOST='https://www.youtube-nocookie.com';
+  var css='.vpl{position:fixed;inset:0;z-index:12500;display:flex;flex-direction:column;justify-content:center;gap:20px;background:#000;font-family:inherit}.vpl[hidden],.vpl [hidden]{display:none}'
+  +'.vpl-f{position:relative;flex:none;width:min(75rem,100%,calc((100vh - 170px)*16/9));aspect-ratio:16/9;margin:0 auto;background:#000}.vpl-f iframe{display:block;width:100%;height:100%;border:0}'
+  +'.vpl.v .vpl-f{width:100%;height:100%;aspect-ratio:auto}.vpl.v .vpl-r{display:none}.vpl.v .vpl-x{right:auto;left:12px}.vpl.v .vpl-s{left:68px}'
+  +'.vpl-w{position:absolute;inset:0;background:#000;pointer-events:none}.vpl-w::after{content:"";position:absolute;left:50%;top:50%;width:36px;height:36px;margin:-18px;border-radius:50%;border:3px solid rgba(255,255,255,.25);border-top-color:#fff;animation:vpl 1s linear infinite}@keyframes vpl{to{transform:rotate(1turn)}}'
+  +'.vpl-x{position:absolute;z-index:2;top:calc(10px + env(safe-area-inset-top));right:12px;width:44px;height:44px;border:0;border-radius:50%;background:rgba(60,64,70,.85);color:#fff;font-size:1.6rem;line-height:1;cursor:pointer}'
+  +'.vpl-s{position:absolute;z-index:2;top:calc(10px + env(safe-area-inset-top));left:12px;height:44px;padding:0 18px;border:0;border-radius:22px;background:#fff;color:#111;font-family:inherit;font-size:.95rem;font-weight:600;cursor:pointer}'
   +'.vpl-r{display:flex;align-items:center;justify-content:center;flex:none;width:min(30rem,calc(100% - 20px));height:52px;margin:0 auto;border-radius:17px;background:#007AFF;color:#fff;font-weight:700;font-size:.95rem;text-decoration:none}'
-  +'@media(max-height:500px){.vpl{gap:8px}.vpl p{display:none}.vpl-f{width:min(100%,calc((100vh - 76px)*16/9))}.vpl-f.v{width:min(100%,calc((100vh - 76px)*9/16))}.vpl-r{height:44px}}';
+  +'@media(max-height:500px){.vpl{gap:0}.vpl-r{display:none}.vpl-f{width:min(100%,calc(100vh*16/9))}}';
   var style=document.createElement('style');style.textContent=css;document.head.appendChild(style);
-  var box=document.createElement('div');box.className='vpl';box.hidden=true;box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-labelledby','vplTitle');
-  box.innerHTML='<button class="vpl-x" type="button" aria-label="Закрити">×</button><div class="vpl-f"></div><p id="vplTitle"></p><a class="vpl-r" href="/#zayavka">ЗАЛИШИТИ ЗАЯВКУ</a>';
+  var box=document.createElement('div');box.className='vpl';box.hidden=true;box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');
+  box.innerHTML='<button class="vpl-x" type="button" aria-label="Закрити">×</button><button class="vpl-s" type="button" hidden>Увімкнути звук</button><div class="vpl-f"></div><a class="vpl-r" href="/#zayavka">ЗАЛИШИТИ ЗАЯВКУ</a>';
   document.body.appendChild(box);
-  var x=box.querySelector('.vpl-x'),frame=box.querySelector('.vpl-f'),title=box.querySelector('p'),req=box.querySelector('.vpl-r'),last=null,overflow='';
+  var x=box.querySelector('.vpl-x'),sound=box.querySelector('.vpl-s'),frame=box.querySelector('.vpl-f'),req=box.querySelector('.vpl-r');
+  var last=null,overflow='',iframe=null,wait=null,ready=false,state=-1,timers=[];
+  function later(fn,ms){timers.push(setTimeout(fn,ms));}
+  function say(func,args){if(iframe&&iframe.contentWindow)iframe.contentWindow.postMessage(JSON.stringify({event:'command',func:func,args:args||[]}),HOST);}
+  function reveal(){if(wait)wait.hidden=true;}
+  function listen(){   /* просимо плеєр повідомляти про свій стан */
+    if(!iframe||ready)return;
+    iframe.contentWindow.postMessage(JSON.stringify({event:'listening',id:1}),HOST);later(listen,250);
+  }
+  function onReady(){
+    if(ready)return;ready=true;say('playVideo');
+    /* телефон може не дозволити старт зі звуком: тоді одразу граємо без звуку й показуємо кнопку */
+    later(function check(){
+      if(state===1)return;
+      if(state===3)return later(check,500);   /* уже вантажиться — чекаємо */
+      say('mute');say('playVideo');sound.hidden=false;
+    },1200);
+    later(reveal,4000);
+  }
+  window.addEventListener('message',function(e){
+    if(!iframe||e.source!==iframe.contentWindow||e.origin!==HOST)return;
+    var d;try{d=JSON.parse(e.data);}catch(_){return;}
+    var now=d.event==='onStateChange'?d.info:d.info&&d.info.playerState;
+    if(typeof now==='number')state=now;
+    if(state===1)reveal();
+    if(d.event==='onError')reveal();
+    if(d.event==='onReady'||d.event==='initialDelivery')onReady();
+  });
   function open(a){
-    var f=document.createElement('iframe');last=a;
-    f.src='https://www.youtube-nocookie.com/embed/'+a.dataset.video+'?autoplay=1&playsinline=1&rel=0&hl=uk';
-    f.title=a.dataset.title||'Відео';f.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';f.allowFullscreen=true;f.referrerPolicy='strict-origin-when-cross-origin';
-    frame.className='vpl-f'+('vertical' in a.dataset?' v':'');frame.replaceChildren(f);title.textContent=a.dataset.title||'';
+    var vertical='vertical' in a.dataset;
+    last=a;ready=false;state=-1;sound.hidden=true;
+    iframe=document.createElement('iframe');
+    iframe.src=HOST+'/embed/'+a.dataset.video+'?autoplay=1&playsinline=1&rel=0&hl=uk&enablejsapi=1&origin='+encodeURIComponent(location.origin);
+    iframe.title=a.dataset.title||'Відео';iframe.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';iframe.allowFullscreen=true;iframe.referrerPolicy='strict-origin-when-cross-origin';
+    iframe.addEventListener('load',listen);
+    wait=document.createElement('div');wait.className='vpl-w';later(reveal,7000);
+    box.classList.toggle('v',vertical);box.setAttribute('aria-label',iframe.title);
+    frame.replaceChildren(iframe,wait);
     overflow=document.body.style.overflow;box.hidden=false;document.body.style.overflow='hidden';x.focus({preventScroll:true});
     history.pushState({video:1},'');   /* щоб «назад» на телефоні закривало відео, а не сторінку */
+    /* Android: ховаємо й панелі браузера */
+    if(vertical&&/Android/.test(navigator.userAgent)&&box.requestFullscreen)box.requestFullscreen().catch(function(){});
   }
-  function hide(){if(box.hidden)return;box.hidden=true;frame.replaceChildren();document.body.style.overflow=overflow;if(last)last.focus({preventScroll:true});}
+  function hide(){
+    if(box.hidden)return;
+    timers.forEach(clearTimeout);timers=[];iframe=wait=null;
+    box.hidden=true;frame.replaceChildren();document.body.style.overflow=overflow;
+    if(document.fullscreenElement===box)document.exitFullscreen().catch(function(){});
+    if(last)last.focus({preventScroll:true});
+  }
   function close(){if(history.state&&history.state.video)history.back();else hide();}
   document.addEventListener('click',function(e){
     var a=e.target.closest&&e.target.closest('[data-video]');
     if(!a||e.ctrlKey||e.metaKey||e.shiftKey)return;
     e.preventDefault();open(a);
+  });
+  /* з'єднання готуємо ще на дотик, щоб відео стартувало швидше */
+  document.addEventListener('pointerdown',function warm(e){
+    if(!e.target.closest||!e.target.closest('[data-video]'))return;
+    document.removeEventListener('pointerdown',warm);
+    var l=document.createElement('link');l.rel='preconnect';l.href=HOST;document.head.appendChild(l);
+  });
+  sound.addEventListener('click',function(){
+    sound.hidden=true;say('unMute');say('setVolume',[100]);say('playVideo');
   });
   x.addEventListener('click',close);
   box.addEventListener('click',function(e){if(e.target===box)close();});
@@ -34,6 +87,7 @@
     var launch=document.getElementById('requestLaunch');if(!launch)return;   /* на /video/ — перехід на головну */
     e.preventDefault();close();hide();launch.click();
   });
+  document.addEventListener('fullscreenchange',function(){if(!document.fullscreenElement&&!box.hidden&&box.classList.contains('v'))close();});
   document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!box.hidden)close();});
   window.addEventListener('popstate',hide);
   window.addEventListener('pageshow',function(e){if(e.persisted)hide();});
