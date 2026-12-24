@@ -12,7 +12,10 @@
       var img = new Image(); img.referrerPolicy = "strict-origin"; img.src = END + q;   /* лише домен, без шляху й параметрів */
     }catch(e){}
   }
-  window.SMStats = { event: function(name){ hit(name, name, true); } };
+  /* Телефон власника: позначку ставить stats.html після успішного відкриття статистики. Не рахуємо його перегляди
+     (сторінки, відео, відкриття Паспорта), а справи — кошториси, Паспорти, звіти — рахуємо, як і раніше. */
+  var own = false; try{ own = localStorage.getItem("sa_stats_own") === "1"; }catch(e){}
+  window.SMStats = { event: function(name){ if(own && /^(video-|pasport-vidkryv-klient$)/.test(name)) return; hit(name, name, true); } };
   if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return;   /* локальні перевірки не рахуємо */
-  hit(location.pathname, document.title, false);
+  if(!own) hit(location.pathname, document.title, false);
 })();
