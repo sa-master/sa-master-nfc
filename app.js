@@ -708,6 +708,7 @@
   function init() {
     captureReferralFromUrl();
     if(MASTER_TRANSFER_MODE)setTimeout(openRequest,0);
+    else if(location.hash==='#zayavka'){history.replaceState(null,'',location.pathname+location.search);setTimeout(openRequest,0);}   /* кнопка «Залишити заявку» зі сторінки /video/ */
 
     const media=window.matchMedia('(prefers-color-scheme: dark)');
     applyTheme();
