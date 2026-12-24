@@ -720,7 +720,7 @@
     if(requestModal)requestModal.addEventListener('click',event=>{if(event.target===requestModal)closeRequest();});
 
     galleryDots.forEach((dot,index)=>dot.addEventListener('click',()=>{currentSlide=index;updateGallery();startAutoplay();}));
-    document.querySelectorAll('.gs').forEach((slide,index)=>{const image=slide.querySelector('img');if(image&&!slide.classList.contains('ba')&&index<GALLERY_SIZE)image.addEventListener('click',()=>openLightbox(index));});
+    document.querySelectorAll('.gs').forEach((slide,index)=>{const image=slide.querySelector('img');if(image&&!slide.classList.contains('ba')&&!slide.classList.contains('gvid')&&index<GALLERY_SIZE)image.addEventListener('click',()=>openLightbox(index));});
     initBeforeAfter();
     if(galleryWindow){galleryWindow.addEventListener('mouseenter',stopAutoplay);galleryWindow.addEventListener('mouseleave',startAutoplay);}
 
