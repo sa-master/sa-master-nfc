@@ -1523,10 +1523,6 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
 .guideStep b{display:block;font-size:.9375rem;font-weight:800;color:var(--t);margin-bottom:.1875rem}
 .guideStep p{margin:0;font-size:.8125rem;line-height:1.45;color:var(--ts)}
 .guideNum{flex:0 0 auto;width:1.75rem;height:1.75rem;border-radius:.875rem;background:rgba(10,132,255,.12);color:var(--p);font-weight:850;font-size:.875rem;display:flex;align-items:center;justify-content:center}
-.admField{display:flex;flex-direction:column;gap:.25rem;font-size:.75rem;font-weight:700;color:var(--tm)}
-.admField input{height:2.5rem;border-radius:.625rem;border:1px solid rgba(120,120,128,.25);background:var(--bg);padding:0 .625rem;font-size:.9375rem;color:var(--t);min-width:0}
-.admBtn{height:2rem;padding:0 .625rem;border-radius:.5rem;background:var(--p);color:#fff;font-size:.75rem;font-weight:750;white-space:nowrap}
-.admBtn.ghost{background:rgba(120,120,128,.14);color:var(--t)}
 .accessBanner{display:flex;flex-direction:column;gap:.125rem;background:rgba(10,132,255,.1);border:1px solid rgba(10,132,255,.22);border-radius:1rem;padding:.625rem .75rem;margin:0 0 .625rem;font-size:.8125rem;color:var(--ts)}
 .accessBanner b{font-size:.9375rem;color:var(--t)}
 .accessBanner.off{background:rgba(255,59,48,.08);border-color:rgba(255,59,48,.25)}
@@ -6731,104 +6727,7 @@ function renderAccountBox(){
     <div class="accountRow"><span>Пошта</span>${user.email ? `<b>${escapeHtml(user.email)}</b>` : `<button type="button" onclick="openAuthScreen('link')">Прив’язати</button>`}</div>
     ${TG_LOGIN_BOT || tg ? `<div class="accountRow"><span>Telegram</span>${tg ? `<b>${escapeHtml(tg)}</b>` : `<button type="button" onclick="openAuthScreen('link')">Прив’язати</button>`}</div>` : ""}
     ${user.access && !user.access.unlimited ? `<div class="accountRow"><span>Доступ</span><b style="color:${user.access.active ? "inherit" : "var(--red)"}">${user.access.active ? "до " + formatQuoteDate(user.access.until) : "завершився"}</b></div>` : ""}
-    ${user.access && user.access.admin ? `<button type="button" class="addPersonButton" style="margin-top:.5rem" onclick="openAdmin()">Запрошення і доступи</button><button type="button" class="addPersonButton" style="margin-top:.5rem" onclick="window.open('/stats.html','_blank')">📊 Статистика SA-MASTER</button>` : ""}`;   /* статистика — лише адміну; сторінка бере вхід et.app, пароль не потрібен */
-}
-
-/* ==== Власник: запрошення і доступи ==== */
-let adminData = { invites: [], users: [] };
-async function openAdmin(){
-  let screen = document.getElementById("adminScreen");
-  if(!screen){
-    screen = document.createElement("div");
-    screen.id = "adminScreen";
-    screen.className = "onbScreen";
-    document.body.appendChild(screen);
-  }
-  document.getElementById("profileScreen")?.classList.remove("open");
-  screen.classList.add("open");
-  screen.innerHTML = `<div class="onbInner"><div class="onbTop"><button type="button" class="onbBack" onclick="closeAdmin()" aria-label="Назад">←</button><span style="font-size:1.25rem;font-weight:800;color:var(--t)">Запрошення і доступи</span></div><span class="onbNote">Завантаження…</span></div>`;
-  await loadAdmin();
-}
-function closeAdmin(){
-  document.getElementById("adminScreen")?.classList.remove("open");
-  openProfile();
-}
-async function loadAdmin(){
-  try{
-    const [inv, usr] = await Promise.all([cloudFetch("/admin/invites"), cloudFetch("/admin/users")]);
-    if(inv.status !== 200 || usr.status !== 200) throw new Error((inv.body && inv.body.error) || (usr.body && usr.body.error) || "server");
-    adminData = { invites: inv.body.invites || [], users: usr.body.users || [] };
-  }catch(e){
-    const screen = document.getElementById("adminScreen");
-    if(screen) screen.querySelector(".onbNote").textContent = "Не вдалося завантажити: " + e.message + ". Перевірте інтернет і чи оновлено сервер.";
-    return;
-  }
-  renderAdmin();
-}
-function adminInviteLink(code){ return `https://sa-master.pro/app/#invite=${encodeURIComponent(code)}`; }
-function adminInviteText(inv){
-  return `Привіт! Даю тобі доступ до калькулятора et.app — кошториси, закупівля і гроші по об’єктах.\n\n` +
-    `Відкрий посилання на телефоні й увійди своєю поштою:\n${adminInviteLink(inv.code)}\n\n` +
-    `Код запрошення: ${inv.code} (діє ${inv.days} дн.)\n` +
-    `Порада: «Поділитися» → «На екран „Додому“» — відкриватиметься як застосунок.`;
-}
-async function adminShare(code){
-  const inv = adminData.invites.find(i => i.code === code);
-  if(!inv) return;
-  const text = adminInviteText(inv);
-  if(navigator.share){ try{ await navigator.share({ text }); return; }catch(e){ if(e && e.name === "AbortError") return; } }
-  try{ await copyText(text); toast("Текст запрошення скопійовано"); }catch(e){ toast("Не вдалося скопіювати"); }
-}
-async function adminCreate(){
-  const val = id => (document.getElementById(id)?.value || "").trim();
-  const body = { code: val("admCode"), days: Number(val("admDays")) || 60, maxUses: Number(val("admUses")) || 1, note: val("admNote") };
-  const { status, body: res } = await cloudFetch("/admin/invites", { method:"POST", body: JSON.stringify(body) });
-  if(status !== 200){ toast((res && res.error) || "Не вдалося створити код"); return; }
-  toast(`Код ${res.invite.code} створено`);
-  await loadAdmin();
-  adminShare(res.invite.code);
-}
-async function adminUser(id, payload, label){
-  if(payload.stop && !confirm("Зупинити доступ цьому користувачу? Він зможе лише переглядати свої об’єкти.")) return;
-  const { status, body } = await cloudFetch(`/admin/users/${id}`, { method:"POST", body: JSON.stringify(payload) });
-  if(status !== 200){ toast((body && body.error) || "Не вдалося"); return; }
-  toast(label);
-  await loadAdmin();
-}
-async function adminToggleInvite(code){
-  const inv = adminData.invites.find(i => i.code === code);
-  if(!inv) return;
-  await cloudFetch("/admin/invites", { method:"POST", body: JSON.stringify({ ...inv, update:true, disabled:!inv.disabled }) });
-  await loadAdmin();
-}
-function renderAdmin(){
-  const screen = document.getElementById("adminScreen");
-  if(!screen) return;
-  const { invites, users } = adminData;
-  const others = users.filter(u => !(u.access && u.access.admin));
-  screen.innerHTML = `<div class="onbInner">
-    <div class="onbTop"><button type="button" class="onbBack" onclick="closeAdmin()" aria-label="Назад">←</button><span style="font-size:1.25rem;font-weight:800;color:var(--t)">Запрошення і доступи</span></div>
-    <span class="onbNote" style="text-align:left">Новий майстер може зареєструватися лише з кодом. Код задає, на скільки днів доступ. Потім — лише перегляд, доки ви не продовжите.</span>
-    <div class="opStep"><span class="opLabel">Новий код</span>
-      <div class="guideList" style="padding:.75rem .875rem;gap:.625rem">
-        <label class="admField">Кому (нотатка)<input id="admNote" placeholder="Напр. Олег, плиточник" autocomplete="off"></label>
-        <label class="admField">Код (можна не вписувати — створиться сам)<input id="admCode" placeholder="Напр. OLEG" autocapitalize="characters" autocomplete="off"></label>
-        <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.5rem">
-          <label class="admField">Днів доступу<input id="admDays" inputmode="numeric" value="60"></label>
-          <label class="admField">Скільки людей<input id="admUses" inputmode="numeric" value="1"></label>
-        </div>
-        <button type="button" class="onbPrimary" style="margin:0" onclick="adminCreate()">Створити і надіслати</button>
-      </div>
-    </div>
-    <div class="opStep"><span class="opLabel">Коди · ${invites.length}</span>
-      <div class="guideList">${invites.map(inv => `<div class="guideStep plain" style="align-items:center"><div style="flex:1 1 auto;min-width:0"><b>${escapeHtml(inv.code)}${inv.disabled ? " · вимкнено" : ""}</b><p>${escapeHtml(inv.note || "")}${inv.note ? " · " : ""}${inv.days} дн. · використано ${inv.uses || 0}${inv.maxUses ? " з " + inv.maxUses : ""}${(inv.users || []).length ? " · " + inv.users.map(u => escapeHtml(u.email || u.id)).join(", ") : ""}</p></div>
-        <div style="display:flex;flex-direction:column;gap:.25rem"><button type="button" class="admBtn" onclick="adminShare('${escapeHtml(inv.code)}')">Надіслати</button><button type="button" class="admBtn ghost" onclick="adminToggleInvite('${escapeHtml(inv.code)}')">${inv.disabled ? "Увімкнути" : "Вимкнути"}</button></div></div>`).join("") || `<div class="guideStep plain"><p>Кодів ще немає</p></div>`}</div>
-    </div>
-    <div class="opStep"><span class="opLabel">Майстри · ${others.length}</span>
-      <div class="guideList">${others.map(u => `<div class="guideStep plain" style="align-items:center"><div style="flex:1 1 auto;min-width:0"><b>${escapeHtml(u.email || u.tg || u.id)}</b><p style="color:${u.access.active ? "inherit" : "var(--red)"}">${u.access.active ? "доступ до " + formatQuoteDate(u.access.until) : "доступ завершився " + formatQuoteDate(u.access.until)}${u.access.invite ? " · код " + escapeHtml(u.access.invite) : ""}</p></div>
-        <div style="display:flex;flex-direction:column;gap:.25rem"><button type="button" class="admBtn" onclick="adminUser('${escapeHtml(u.id)}',{addDays:30},'Продовжено на 30 днів')">+30 днів</button>${u.access.active ? `<button type="button" class="admBtn ghost" onclick="adminUser('${escapeHtml(u.id)}',{stop:true},'Доступ зупинено')">Зупинити</button>` : ""}</div></div>`).join("") || `<div class="guideStep plain"><p>Ще ніхто не зареєструвався</p></div>`}</div>
-    </div>
-  </div>`;
+    ${user.access && user.access.admin ? `<button type="button" class="addPersonButton" style="margin-top:.5rem" onclick="window.open('/stats.html','_blank')">📊 Статистика SA-MASTER</button>` : ""}`;   /* статистика — лише адміну; там же майстри, доступи й коди запрошень; сторінка бере вхід et.app, пароль не потрібен */
 }
 
 document.addEventListener("visibilitychange", () => {
