@@ -242,6 +242,13 @@
       galleryCounter.textContent = `${currentSlide + 1} / ${GALLERY_SIZE}`;
     }
 
+    /* мітки розділів видно лише на слайдах із відео; мітка розділу цього відео — біла */
+    if (galleryWindow) {
+      const section = galleryTrack.children[currentSlide]?.dataset.section;
+      galleryWindow.classList.toggle('on-video', !!section);
+      if (section) galleryWindow.querySelectorAll('.gv a').forEach(a => a.classList.toggle('act', a.hash === '#' + section));
+    }
+
     galleryDots.forEach((dot, index) => {
       const active = index === currentSlide;
       dot.classList.toggle('act', active);
@@ -708,6 +715,7 @@
   function init() {
     captureReferralFromUrl();
     if(MASTER_TRANSFER_MODE)setTimeout(openRequest,0);
+    else if(location.hash==='#zayavka'){history.replaceState(null,'',location.pathname+location.search);setTimeout(openRequest,0);}   /* кнопка «Залишити заявку» зі сторінки /video/ */
 
     const media=window.matchMedia('(prefers-color-scheme: dark)');
     applyTheme();
@@ -719,7 +727,7 @@
     if(requestModal)requestModal.addEventListener('click',event=>{if(event.target===requestModal)closeRequest();});
 
     galleryDots.forEach((dot,index)=>dot.addEventListener('click',()=>{currentSlide=index;updateGallery();startAutoplay();}));
-    document.querySelectorAll('.gs').forEach((slide,index)=>{const image=slide.querySelector('img');if(image&&!slide.classList.contains('ba')&&index<GALLERY_SIZE)image.addEventListener('click',()=>openLightbox(index));});
+    document.querySelectorAll('.gs').forEach((slide,index)=>{const image=slide.querySelector('img');if(image&&!slide.classList.contains('ba')&&!slide.classList.contains('gvid')&&index<GALLERY_SIZE)image.addEventListener('click',()=>openLightbox(index));});
     initBeforeAfter();
     if(galleryWindow){galleryWindow.addEventListener('mouseenter',stopAutoplay);galleryWindow.addEventListener('mouseleave',startAutoplay);}
 
