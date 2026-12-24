@@ -1,22 +1,22 @@
 /* Плеєр відео з YouTube: спільний для головної й /video/.
    Будь-яке посилання з data-video="id" (і data-title, data-vertical) відкривається поверх сторінки й одразу грає.
-   data-vertical — відео на весь екран, без кнопки заявки.
+   data-vertical — відео на весь екран. Кнопка заявки з'являється, коли відео закінчилось.
    YouTube вантажиться лише після натискання; без JS посилання веде на YouTube. */
 (function(){
   var HOST='https://www.youtube-nocookie.com';
-  var css='.vpl{position:fixed;inset:0;z-index:12500;display:flex;flex-direction:column;justify-content:center;gap:20px;background:#000;font-family:inherit}.vpl[hidden],.vpl [hidden]{display:none}'
-  +'.vpl-f{position:relative;flex:none;width:min(75rem,100%,calc((100vh - 170px)*16/9));aspect-ratio:16/9;margin:0 auto;background:#000}.vpl-f iframe{display:block;width:100%;height:100%;border:0}'
-  +'.vpl.v .vpl-f{width:100%;height:100%;aspect-ratio:auto}.vpl.v .vpl-r{display:none}.vpl.v .vpl-x{right:auto;left:12px}.vpl.v .vpl-s{left:68px}'
+  var css='.vpl{position:fixed;inset:0;z-index:12500;display:flex;flex-direction:column;justify-content:center;background:#000;font-family:inherit}.vpl[hidden],.vpl [hidden]{display:none}'
+  +'.vpl-f{position:relative;flex:none;width:min(75rem,100%,calc(100vh*16/9));aspect-ratio:16/9;margin:0 auto;background:#000}.vpl-f iframe{display:block;width:100%;height:100%;border:0}'
+  +'.vpl.v .vpl-f{width:100%;height:100%;aspect-ratio:auto}.vpl.v .vpl-x{right:auto;left:12px}.vpl.v .vpl-s{left:68px}'
   +'.vpl-w{position:absolute;inset:0;background:#000;pointer-events:none}.vpl-w::after{content:"";position:absolute;left:50%;top:50%;width:36px;height:36px;margin:-18px;border-radius:50%;border:3px solid rgba(255,255,255,.25);border-top-color:#fff;animation:vpl 1s linear infinite}@keyframes vpl{to{transform:rotate(1turn)}}'
   +'.vpl-x{position:absolute;z-index:2;top:calc(10px + env(safe-area-inset-top));right:12px;width:44px;height:44px;border:0;border-radius:50%;background:rgba(60,64,70,.85);color:#fff;font-size:1.6rem;line-height:1;cursor:pointer}'
   +'.vpl-s{position:absolute;z-index:2;top:calc(10px + env(safe-area-inset-top));left:12px;height:44px;padding:0 18px;border:0;border-radius:22px;background:#fff;color:#111;font-family:inherit;font-size:.95rem;font-weight:600;cursor:pointer}'
-  +'.vpl-r{display:flex;align-items:center;justify-content:center;flex:none;width:min(30rem,calc(100% - 20px));height:52px;margin:0 auto;border-radius:17px;background:#007AFF;color:#fff;font-weight:700;font-size:.95rem;text-decoration:none}'
-  +'@media(max-height:500px){.vpl{gap:0}.vpl-r{display:none}.vpl-f{width:min(100%,calc(100vh*16/9))}}';
+  +'.vpl-e{position:absolute;z-index:1;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#000}.vpl-a{height:48px;padding:0 24px;border:0;background:none;color:#fff;font-family:inherit;font-size:.95rem;font-weight:600;cursor:pointer}'
+  +'.vpl-r{display:flex;align-items:center;justify-content:center;flex:none;width:min(30rem,calc(100% - 20px));height:52px;margin:0 auto;border-radius:17px;background:#007AFF;color:#fff;font-weight:700;font-size:.95rem;text-decoration:none}';
   var style=document.createElement('style');style.textContent=css;document.head.appendChild(style);
   var box=document.createElement('div');box.className='vpl';box.hidden=true;box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');
-  box.innerHTML='<button class="vpl-x" type="button" aria-label="Закрити">×</button><button class="vpl-s" type="button" hidden>Увімкнути звук</button><div class="vpl-f"></div><a class="vpl-r" href="/#zayavka">ЗАЛИШИТИ ЗАЯВКУ</a>';
+  box.innerHTML='<button class="vpl-x" type="button" aria-label="Закрити">×</button><button class="vpl-s" type="button" hidden>Увімкнути звук</button><div class="vpl-f"></div><div class="vpl-e" hidden><a class="vpl-r" href="/#zayavka">ЗАЛИШИТИ ЗАЯВКУ</a><button class="vpl-a" type="button">Дивитися ще раз</button></div>';
   document.body.appendChild(box);
-  var x=box.querySelector('.vpl-x'),sound=box.querySelector('.vpl-s'),frame=box.querySelector('.vpl-f'),req=box.querySelector('.vpl-r');
+  var x=box.querySelector('.vpl-x'),sound=box.querySelector('.vpl-s'),frame=box.querySelector('.vpl-f'),req=box.querySelector('.vpl-r'),end=box.querySelector('.vpl-e');
   var last=null,overflow='',iframe=null,wait=null,ready=false,state=-1,timers=[];
   function later(fn,ms){timers.push(setTimeout(fn,ms));}
   function say(func,args){if(iframe&&iframe.contentWindow)iframe.contentWindow.postMessage(JSON.stringify({event:'command',func:func,args:args||[]}),HOST);}
@@ -39,13 +39,14 @@
     var d;try{d=JSON.parse(e.data);}catch(_){return;}
     var now=d.event==='onStateChange'?d.info:d.info&&d.info.playerState;
     if(typeof now==='number')state=now;
-    if(state===1)later(reveal,250);
+    if(now===1){end.hidden=true;later(reveal,250);}
+    if(now===0){sound.hidden=true;end.hidden=false;}   /* кінець: замість порад YouTube — кнопка заявки */
     if(d.event==='onError')reveal();
     if(d.event==='onReady'||d.event==='initialDelivery')onReady();
   });
   function open(a){
     var vertical='vertical' in a.dataset;
-    last=a;ready=false;state=-1;sound.hidden=true;
+    last=a;ready=false;state=-1;sound.hidden=end.hidden=true;
     iframe=document.createElement('iframe');
     iframe.src=HOST+'/embed/'+a.dataset.video+'?autoplay=1&playsinline=1&rel=0&hl=uk&enablejsapi=1&origin='+encodeURIComponent(location.origin);
     iframe.title=a.dataset.title||'Відео';iframe.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';iframe.allowFullscreen=true;iframe.referrerPolicy='strict-origin-when-cross-origin';
@@ -80,6 +81,7 @@
   sound.addEventListener('click',function(){
     sound.hidden=true;say('unMute');say('setVolume',[100]);say('playVideo');
   });
+  end.querySelector('.vpl-a').addEventListener('click',function(){end.hidden=true;say('seekTo',[0,true]);say('playVideo');});
   x.addEventListener('click',close);
   box.addEventListener('click',function(e){if(e.target===box)close();});
   req.addEventListener('click',function(e){
