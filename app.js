@@ -242,6 +242,9 @@
       galleryCounter.textContent = `${currentSlide + 1} / ${GALLERY_SIZE}`;
     }
 
+    /* мітки розділів відео видно лише на слайдах із відео */
+    if (galleryWindow) galleryWindow.classList.toggle('on-video', !!galleryTrack.children[currentSlide]?.classList.contains('gvid'));
+
     galleryDots.forEach((dot, index) => {
       const active = index === currentSlide;
       dot.classList.toggle('act', active);
