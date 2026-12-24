@@ -15,6 +15,8 @@
   /* Телефон власника: позначку ставить stats.html після успішного відкриття статистики. Не рахуємо його перегляди
      (сторінки, відео, відкриття Паспорта), а справи — кошториси, Паспорти, звіти — рахуємо, як і раніше. */
   var own = false; try{ own = localStorage.getItem("sa_stats_own") === "1"; }catch(e){}
+  /* et.app на екрані «Додому» має окреме сховище — там власника впізнаємо за входом адміністратора */
+  if(!own) try{ own = JSON.parse(localStorage.getItem("sacloud_session")).user.access.admin === true; }catch(e){}
   window.SMStats = { event: function(name){ if(own && /^(video-|pasport-vidkryv-klient$)/.test(name)) return; hit(name, name, true); } };
   if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return;   /* локальні перевірки не рахуємо */
   if(!own) hit(location.pathname, document.title, false);
