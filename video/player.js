@@ -32,15 +32,14 @@
       if(state===1)return;
       if(state===3)return later(check,500);   /* уже вантажиться — чекаємо */
       say('mute');say('playVideo');sound.hidden=false;
-    },1200);
-    later(reveal,4000);
+    },900);
   }
   window.addEventListener('message',function(e){
     if(!iframe||e.source!==iframe.contentWindow||e.origin!==HOST)return;
     var d;try{d=JSON.parse(e.data);}catch(_){return;}
     var now=d.event==='onStateChange'?d.info:d.info&&d.info.playerState;
     if(typeof now==='number')state=now;
-    if(state===1)reveal();
+    if(state===1)later(reveal,250);
     if(d.event==='onError')reveal();
     if(d.event==='onReady'||d.event==='initialDelivery')onReady();
   });
@@ -51,7 +50,7 @@
     iframe.src=HOST+'/embed/'+a.dataset.video+'?autoplay=1&playsinline=1&rel=0&hl=uk&enablejsapi=1&origin='+encodeURIComponent(location.origin);
     iframe.title=a.dataset.title||'Відео';iframe.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';iframe.allowFullscreen=true;iframe.referrerPolicy='strict-origin-when-cross-origin';
     iframe.addEventListener('load',listen);
-    wait=document.createElement('div');wait.className='vpl-w';later(reveal,7000);
+    wait=document.createElement('div');wait.className='vpl-w';later(reveal,10000);   /* екран YouTube ховаємо, доки відео не заграє; 10 с — запас, якщо щось пішло не так */
     box.classList.toggle('v',vertical);box.setAttribute('aria-label',iframe.title);
     frame.replaceChildren(iframe,wait);
     overflow=document.body.style.overflow;box.hidden=false;document.body.style.overflow='hidden';x.focus({preventScroll:true});
