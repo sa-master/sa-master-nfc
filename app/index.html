@@ -2500,6 +2500,9 @@ body.positionDragging{
 #catalogSheet .catalogSearchRow{display:flex;gap:.375rem;margin-bottom:.375rem;flex:0 0 auto}
 #catalogSheet .catalogSearch{height:2.375rem;margin:0;font-size:.875rem;min-width:0;flex:1 1 auto}
 
+#catalogSheet .catalogMicButton{flex:0 0 auto;width:2.375rem;height:2.375rem;border-radius:.75rem;background:var(--p);color:#fff;display:flex;align-items:center;justify-content:center}
+#catalogSheet .catalogMicButton.hidden{display:none}
+#catalogSheet .catalogMicButton svg{width:1.25rem;height:1.25rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #catalogSheet .catalogFilterButton{
   flex:0 0 auto;
   height:2.375rem;
@@ -4482,6 +4485,9 @@ body:is(.etpw-master,.etpw-pro) :is([onclick^="openSupplierRates("],[onclick^="o
 
     <div class="panelBody" style="display:flex;flex-direction:column;padding-bottom:0">
       <div class="catalogSearchRow">
+        <button class="catalogMicButton hidden" id="catalogMicButton" type="button" onclick="openDictate()" aria-label="Надиктувати список">
+          <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        </button>
         <input
           class="catalogSearch"
           id="catalogSearch"
@@ -16498,7 +16504,22 @@ function setCatalogMode(type){
   renderCatalogList();
 }
 
+/* «Надиктувати»: мікрофон біля пошуку. Поки лише для власника (сервер перевіряє те саме). Код екрана — app/dictate.js */
+function dictateAllowed(){
+  const s = cloudSession();
+  return Boolean(s && s.user && s.user.access && s.user.access.admin) && catalogMode !== "stock"
+    && (catalogDest === "stock" || (catalogDest !== "browse" && Boolean(currentProjectId))) && catalog.some(item => item.type === catalogMode);
+}
+function openDictate(){
+  if(window.Dictate){ Dictate.open(catalogMode); return; }
+  const script = document.createElement("script");
+  script.src = "dictate.js?v=1";
+  script.onload = () => Dictate.open(catalogMode);
+  script.onerror = () => { script.remove(); toast("Немає зв’язку, спробуйте ще раз"); };
+  document.head.appendChild(script);
+}
 function updateCatalogHeaderActions(){
+  document.getElementById("catalogMicButton").classList.toggle("hidden", !dictateAllowed());
   const navBrowse = document.body.dataset.sec === "cat" && catalogDest === "browse";
   if(catalogMode === "stock"){
     document.getElementById("catalogAddButton").classList.toggle("hidden", navBrowse);
@@ -17534,19 +17555,23 @@ function openCustomFromSearch(){
 
 function catalogCounterIncrement(catalogId){
   if(Date.now() - lastScrollAt < 450) return;
-  if(catalogDest === "stock"){ stockCatStep(catalogId, 1); return; }
+  catalogAddQty(catalogId, 1, currentProjectId);
+}
+/* Додати кількість позиції туди, куди відкрито каталог: у кошторис, в «Аудит» чи на склад */
+function catalogAddQty(catalogId, qty, projectId){
+  if(catalogDest === "stock"){ stockCatStep(catalogId, qty); return; }
   const item = catalog.find(c => c.id === catalogId);
   if(!item) return;
-  const project = projects.find(p => p.id === currentProjectId);
+  const project = projects.find(p => p.id === projectId);
   if(!project) return;
 
   if(!Array.isArray(project.positions)) project.positions = [];
   const existing = catalogPosFor(project.positions, catalogId);
 
   if(existing){
-    existing.qty = roundQty((Number(existing.qty) || 0) + 1);
+    existing.qty = roundQty((Number(existing.qty) || 0) + qty);
   }else if(catalogDest === "notebook" && item.type === "material"){
-    project.positions.push(notebookPosFromItem(item, 1));
+    project.positions.push(notebookPosFromItem(item, qty));
   }else{
     project.positions.push({
       id: uid("pos"),
@@ -17562,7 +17587,7 @@ function catalogCounterIncrement(catalogId){
       purchasePriceState: item.type === "material" ? "estimated" : "",
       plannedSupplierName: item.type === "material" ? String(item.preferredSupplierName || "").trim() : "",
       noDiscount: item.noDiscount ? true : undefined,
-      qty: 1
+      qty
     });
   }
 
