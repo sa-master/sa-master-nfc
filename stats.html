@@ -50,6 +50,7 @@ h1{font-size:1.2rem;letter-spacing:-.4px;line-height:1.15}
 <!-- Порядок = важливість: що чекає дії → заявки → відвідування → кошториси й Паспорти → майстри → відео → що просять -->
 <a class="g box now" id="now" href="https://t.me/sa_master_pro_bot" hidden></a>
 <div class="g box" id="leads" hidden><button type="button" class="fold" data-fold="leads"><span class="n" id="leadsN"></span><span><span class="l" id="leadsL"></span><span class="src" id="leadsSrc"></span></span></button><div id="leadsBody"></div></div>
+<div class="g box note" id="down" hidden></div>
 <div class="g box one"><span class="l">Відвідувань сайту</span><span class="v2"><b class="n" id="visitsToday">—</b>сьогодні</span><span class="v2"><b class="n" id="visits">—</b><span id="visitsFor"></span></span></div>
 <div class="g box" id="fun"><button type="button" class="fold" data-fold="fun"><span><span class="l">Кошториси й Паспорти</span><span class="src" id="funSrc"></span></span></button><div id="funBody"></div></div>
 <div class="g box" id="masters"><button type="button" class="fold" data-fold="masters"><span><span class="l">Майстри в et.app</span><span class="src" id="mastersSrc"></span></span></button><div id="mastersBody"></div></div>
@@ -224,6 +225,18 @@ function askKey(err){
   $("msg").innerHTML = `${err ? `<b>${err}</b><br>` : ""}Введіть ключ статистики (той, що ви задали як STATS_KEY у Cloudflare):<input class="formInput" id="keyIn" type="password" autocomplete="off"><button type="button" class="btnPrimary" id="keyOk">Показати статистику</button>`;
   $("keyOk").onclick = () => { KEY = $("keyIn").value.trim(); localStorage.setItem("sa_stats_key", KEY); load(); };
 }
+/* Останні вдалі цифри лічильника на цьому телефоні, окремо для кожного періоду. Показуємо їх, коли GoatCounter не відповідає (d.counterDown) */
+const lastKey = p => `sa_stats_last_${p}`;
+function saveLast(d){ try{ localStorage.setItem(lastKey(d.period), JSON.stringify({ start: d.start, updatedAt: d.updatedAt, visitsToday: d.visitsToday, funnel: d.funnel, passCreated: d.passCreated, passOpened: d.passOpened, videos: d.videos })); }catch(e){} }
+function readLast(p){
+  try{
+    const x = JSON.parse(localStorage.getItem(lastKey(p)) || "null");
+    if(!x || (p === "month" && x.start.slice(0, 7) !== new Date().toISOString().slice(0, 7))) return null;   /* цифри минулого місяця під назвою цього не показуємо */
+    if(kyivDate(x.updatedAt) !== kyivDate(Date.now())) x.visitsToday = null;   /* «сьогодні» було вчора */
+    return x;
+  }catch(e){ return null; }
+}
+const when = t => new Date(t).toLocaleString("uk-UA", { day:"numeric", month:"long", hour:"2-digit", minute:"2-digit" });
 async function load(){
   document.querySelectorAll("#seg span").forEach(s => s.classList.toggle("on", s.dataset.p === PERIOD));
   $("title").textContent = title();
@@ -235,14 +248,18 @@ async function load(){
     const r = await fetch(`${API}/stats?period=${PERIOD}`, { headers: KEY ? { "X-Key": KEY } : { "Authorization": `Bearer ${SESSION}` }, cache:"no-store" });
     const d = await r.json().catch(() => ({}));
     if(r.status === 403){ if(KEY){ localStorage.removeItem("sa_stats_key"); KEY = ""; return askKey("Ключ не підійшов."); } return askKey(""); }
-    if(!r.ok) throw new Error((d.error || "Не вдалося завантажити статистику.") + (d.detail ? ` (${d.detail})` : ""));
+    if(!r.ok) throw new Error((d.error || "Не вдалося завантажити статистику."));
     try{ localStorage.setItem("sa_stats_own", "1"); }catch(e){}   /* цей браузер — власника: tools/shared/stats.js не рахує його перегляди */
     $("msg").hidden = true; $("body").hidden = false; $("body").classList.remove("load");
     mastersHead(d.etapp, d.masters);
     if(!$("mastersBody").hidden && !USERS) openMasters();
     showLeads(d.leads);
+    const last = d.counterDown ? readLast(d.period) : null;
+    if(d.counterDown) Object.assign(d, last || { updatedAt: null }); else saveLast(d);
+    $("down").hidden = !d.counterDown;
+    $("down").textContent = d.counterDown ? `${d.counterDown === "key" ? "Лічильник відвідувань не приймає ключ GOATCOUNTER_TOKEN." : "Лічильник відвідувань тимчасово не відповідає."} ${last ? `Відвідування, кошториси й відео — станом на ${when(last.updatedAt)}.` : "Відвідування й кошториси з’являться, щойно він запрацює."}` : "";
     const f = d.funnel || {};
-    $("funSrc").textContent = `надіслано ${fmt(f.sentLink)} · погоджено ${fmt(f.approved)}`;
+    $("funSrc").textContent = !d.funnel ? "" : `надіслано ${fmt(f.sentLink)} · погоджено ${fmt(f.approved)}`;
     $("funBody").innerHTML = bars([["Склали кошторис", f.estimates], ["Надіслали посиланням", f.sentLink], ["Клієнт погодив", f.approved], ["Паспортів створено", d.passCreated], ["Відкриттів Паспорта", d.passOpened]], Math.max(...[f.estimates, f.sentLink, f.approved, d.passCreated, d.passOpened].map(x => x || 0)));
     const vids = d.videos || [];   /* запуски відео на сайті, одне відео рахується раз за візит */
     $("videos").hidden = !vids.length;
@@ -253,8 +270,8 @@ async function load(){
     $("visitsToday").textContent = fmt(d.visitsToday);   /* день за Києвом */
     $("visitsFor").textContent = { week: "за 7 днів", month: "за місяць", all: "увесь час" }[PERIOD];
     $("visits").textContent = fmt(f.visits);   /* сума відвідувань сторінок, не унікальні люди */
-    $("ft").textContent = `Оновлено ${new Date(d.updatedAt).toLocaleString("uk-UA", { day:"numeric", month:"long", hour:"2-digit", minute:"2-digit" })}`;
-  }catch(e){ $("body").hidden = true; $("msg").hidden = false; $("msg").textContent = e.message; }
+    $("ft").textContent = d.counterDown ? "sa-master.pro" : `Оновлено ${when(d.updatedAt)}`;
+  }catch(e){ $("body").hidden = true; $("msg").hidden = false; $("msg").textContent = e instanceof TypeError ? "Не вдалося завантажити статистику. Перевірте інтернет і оновіть сторінку." : e.message; }
 }
 load();
 </script>
